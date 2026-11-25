@@ -40,6 +40,7 @@ const (
 	metadataKeyMinimumSequenceNumber = "metadata." + dataRaw.MetadataKeyMinimumSequenceNumber
 	metadataKeyProcessedOrdinal      = "metadata." + dataRaw.MetadataKeyProcessedOrdinal
 	metadataKeyMaximumSequenceGroup  = "metadata." + dataRaw.MetadataKeyMaximumSequenceGroup
+	metadataKeyIncompleteBolusID     = "metadata." + dataRaw.MetadataKeyIncompleteBoluses + "." + dataRaw.MetadataKeyIncompleteBolusID
 )
 
 // sortKeys are the keys of each sort field; raw data without a sequence sorts first, as missing fields sort before
@@ -115,6 +116,21 @@ func (s *Store) EnsureIndexes() error {
 				}).
 				SetName("UserIdDataSetIdProcessedOrdinal"),
 		},
+		{
+			Keys: bson.D{
+				{Key: "userId", Value: 1},
+				{Key: "dataSetId", Value: 1},
+				{Key: metadataKeyIncompleteBolusID, Value: 1},
+				{Key: metadataKeyMinimumSequenceGroup, Value: 1},
+				{Key: metadataKeyMinimumSequenceNumber, Value: 1},
+			},
+			Options: mongoOptions.Index().
+				SetPartialFilterExpression(bson.D{
+					{Key: "processedTime", Value: bson.M{"$exists": true}},
+					{Key: metadataKeyIncompleteBolusID, Value: bson.M{"$exists": true}},
+				}).
+				SetName("UserIdDataSetIdProcessedIncompleteBolusIdMinimumSequence"),
+		},
 	})
 }
 
@@ -189,12 +205,22 @@ func (s *Store) List(ctx context.Context, userID string, filter *dataRaw.Filter,
 	if filter.MediaTypes != nil {
 		query["mediaType"] = bson.M{"$in": *filter.MediaTypes}
 	}
+	for path, value := range filter.Metadata {
+		query["metadata."+path] = value
+	}
 	if filter.SequenceGroup != nil {
 		query[metadataKeyMinimumSequenceGroup] = *filter.SequenceGroup
+		sequenceNumberQuery := bson.M{}
 		if filter.SequenceNumberAfter != nil {
-			query[metadataKeyMinimumSequenceNumber] = bson.M{"$gt": *filter.SequenceNumberAfter}
+			sequenceNumberQuery["$gt"] = *filter.SequenceNumberAfter
 		} else if filter.SequenceNumberFrom != nil {
-			query[metadataKeyMinimumSequenceNumber] = bson.M{"$gte": *filter.SequenceNumberFrom}
+			sequenceNumberQuery["$gte"] = *filter.SequenceNumberFrom
+		}
+		if filter.SequenceNumberBefore != nil {
+			sequenceNumberQuery["$lt"] = *filter.SequenceNumberBefore
+		}
+		if len(sequenceNumberQuery) > 0 {
+			query[metadataKeyMinimumSequenceNumber] = sequenceNumberQuery
 		} else {
 			query[metadataKeyMaximumSequenceGroup] = *filter.SequenceGroup
 		}
