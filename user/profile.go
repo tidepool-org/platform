@@ -31,6 +31,10 @@ func IsMigrationCompleted(status migrationStatus) bool {
 	return status == MigrationCompleted
 }
 
+func IsMigrationInProgress(status migrationStatus) bool {
+	return status == MigrationInProgress
+}
+
 const (
 	DiabetesTypeType1       = "type1"
 	DiabetesTypeType2       = "type2"
