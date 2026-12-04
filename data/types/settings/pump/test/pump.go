@@ -82,6 +82,7 @@ func ClonePump(datum *pump.Pump) *pump.Pump {
 	clone.BloodGlucoseTargetSchedule = CloneBloodGlucoseTargetStartArray(datum.BloodGlucoseTargetSchedule)
 	clone.BloodGlucoseTargetSchedules = CloneBloodGlucoseTargetStartArrayMap(datum.BloodGlucoseTargetSchedules)
 	clone.Bolus = CloneBolus(datum.Bolus)
+	clone.Boluses = CloneBolusMap(datum.Boluses)
 	clone.CarbohydrateRatioSchedule = CloneCarbohydrateRatioStartArray(datum.CarbohydrateRatioSchedule)
 	clone.CarbohydrateRatioSchedules = CloneCarbohydrateRatioStartArrayMap(datum.CarbohydrateRatioSchedules)
 	clone.Display = CloneDisplay(datum.Display)
@@ -97,6 +98,7 @@ func ClonePump(datum *pump.Pump) *pump.Pump {
 	clone.OverridePresets = CloneOverridePresetMap(datum.OverridePresets)
 	clone.ScheduleTimeZoneOffset = pointer.CloneInt(datum.ScheduleTimeZoneOffset)
 	clone.SerialNumber = pointer.CloneString(datum.SerialNumber)
+	clone.SleepSchedules = CloneSleepScheduleMap(datum.SleepSchedules)
 	clone.SoftwareVersion = pointer.CloneString(datum.SoftwareVersion)
 	clone.Units = CloneUnits(datum.Units)
 	return clone

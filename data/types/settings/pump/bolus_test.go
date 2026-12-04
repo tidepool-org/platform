@@ -99,4 +99,52 @@ var _ = Describe("Bolus", func() {
 			)
 		})
 	})
+
+	Context("BolusMap", func() {
+		It("NewBolusMap is successful", func() {
+			Expect(pump.NewBolusMap()).To(Equal(&pump.BolusMap{}))
+		})
+
+		Context("Validate", func() {
+			DescribeTable("validates the datum",
+				func(mutator func(datum *pump.BolusMap), expectedErrors ...error) {
+					datum := pumpTest.NewBolusMap(3)
+					mutator(datum)
+					dataTypesTest.ValidateWithExpectedOrigins(datum, structure.Origins(), expectedErrors...)
+				},
+				Entry("succeeds",
+					func(datum *pump.BolusMap) {},
+				),
+				Entry("empty",
+					func(datum *pump.BolusMap) { *datum = *pump.NewBolusMap() },
+				),
+				Entry("entry missing",
+					func(datum *pump.BolusMap) { datum.Set(pumpTest.BolusName(1), nil) },
+					errorsTest.WithPointerSource(structureValidator.ErrorValueNotExists(), "/"+pumpTest.BolusName(1)),
+				),
+				Entry("multiple errors",
+					func(datum *pump.BolusMap) {
+						datum.Get(pumpTest.BolusName(0)).AmountMaximum.Units = nil
+						datum.Get(pumpTest.BolusName(2)).Extended.Enabled = nil
+					},
+					errorsTest.WithPointerSource(structureValidator.ErrorValueNotExists(), "/"+pumpTest.BolusName(0)+"/amountMaximum/units"),
+					errorsTest.WithPointerSource(structureValidator.ErrorValueNotExists(), "/"+pumpTest.BolusName(2)+"/extended/enabled"),
+				),
+			)
+		})
+
+		Context("Normalize", func() {
+			It("does not modify the datum", func() {
+				for _, origin := range structure.Origins() {
+					datum := pumpTest.NewBolusMap(3)
+					expectedDatum := pumpTest.CloneBolusMap(datum)
+					normalizer := dataNormalizer.New(logTest.NewLogger())
+					datum.Normalize(normalizer.WithOrigin(origin))
+					Expect(normalizer.Error()).To(BeNil())
+					Expect(normalizer.Data()).To(BeEmpty())
+					Expect(datum).To(Equal(expectedDatum))
+				}
+			})
+		})
+	})
 })
