@@ -72,27 +72,6 @@ var _ = Describe("Raw", func() {
 		Expect(dataRaw.SortSequenceDescending).To(Equal("sequenceDescending"))
 	})
 
-	It("MetadataKeyIncompleteBoluses is expected", func() {
-		Expect(dataRaw.MetadataKeyIncompleteBoluses).To(Equal("incompleteBoluses"))
-	})
-
-	It("MetadataKeyIncompleteBolusID is expected", func() {
-		Expect(dataRaw.MetadataKeyIncompleteBolusID).To(Equal("bolusId"))
-	})
-
-	DescribeTable("MetadataPathExpression matches a path of field names",
-		func(path string, expected bool) {
-			Expect(dataRaw.MetadataPathExpression.MatchString(path)).To(Equal(expected))
-		},
-		Entry("a field name", "bolusId", true),
-		Entry("a nested field name", "incompleteBoluses.bolusId", true),
-		Entry("empty", "", false),
-		Entry("an empty field name", "incompleteBoluses..bolusId", false),
-		Entry("a trailing period", "incompleteBoluses.", false),
-		Entry("an operator", "$where", false),
-		Entry("a nested operator", "incompleteBoluses.$elemMatch", false),
-	)
-
 	Context("ListOption", func() {
 		It("sorts by created time by default", func() {
 			Expect(dataRaw.ListOptions(nil).Sort()).To(Equal(dataRaw.SortCreatedTime))
@@ -138,7 +117,6 @@ var _ = Describe("Raw", func() {
 					datum.SequenceNumberFrom = pointer.From(dataRawTest.RandomSequenceNumber())
 					datum.SequenceNumberBefore = pointer.From(dataRawTest.RandomSequenceNumber())
 					datum.ProcessedOrdinalFrom = pointer.From(dataRawTest.RandomSequenceNumber())
-					datum.Metadata = map[string]any{"incompleteBoluses.bolusId": test.RandomFloat64()}
 				},
 			),
 		)
@@ -364,17 +342,6 @@ var _ = Describe("Raw", func() {
 						datum.SequenceNumberBefore = pointer.From(int64(-1))
 					},
 					errorsTest.WithPointerSource(structureValidator.ErrorValueNotGreaterThanOrEqualTo(int64(-1), int64(0)), "/sequenceNumberBefore"),
-				),
-				Entry("metadata valid",
-					func(datum *dataRaw.Filter) {
-						datum.Metadata = map[string]any{"incompleteBoluses.bolusId": test.RandomInt(), "serialNumber": test.RandomString()}
-					},
-				),
-				Entry("metadata path invalid",
-					func(datum *dataRaw.Filter) {
-						datum.Metadata = map[string]any{"$where": test.RandomString()}
-					},
-					errorsTest.WithPointerSource(structureValidator.ErrorValueStringNotMatches("$where", dataRaw.MetadataPathExpression), "/metadata"),
 				),
 				Entry("multiple errors",
 					func(datum *dataRaw.Filter) {

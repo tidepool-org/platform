@@ -38,7 +38,6 @@ const (
 	metadataKeyMinimumSequenceNumber = "metadata." + dataRaw.MetadataKeyMinimumSequenceNumber
 	metadataKeyProcessedOrdinal      = "metadata." + dataRaw.MetadataKeyProcessedOrdinal
 	metadataKeyMaximumSequenceGroup  = "metadata." + dataRaw.MetadataKeyMaximumSequenceGroup
-	metadataKeyIncompleteBolusID     = "metadata." + dataRaw.MetadataKeyIncompleteBoluses + "." + dataRaw.MetadataKeyIncompleteBolusID
 )
 
 var sorts = map[string]bson.D{
@@ -115,21 +114,6 @@ func (s *Store) EnsureIndexes() error {
 				}).
 				SetName("UserIdDataSetIdProcessedOrdinal"),
 		},
-		{
-			Keys: bson.D{
-				{Key: "userId", Value: 1},
-				{Key: "dataSetId", Value: 1},
-				{Key: metadataKeyIncompleteBolusID, Value: 1},
-				{Key: metadataKeyMinimumSequenceGroup, Value: 1},
-				{Key: metadataKeyMinimumSequenceNumber, Value: 1},
-			},
-			Options: mongoOptions.Index().
-				SetPartialFilterExpression(bson.D{
-					{Key: "processedTime", Value: bson.M{"$exists": true}},
-					{Key: metadataKeyIncompleteBolusID, Value: bson.M{"$exists": true}},
-				}).
-				SetName("UserIdDataSetIdProcessedIncompleteBolusIdMinimumSequence"),
-		},
 	})
 }
 
@@ -199,9 +183,6 @@ func (s *Store) List(ctx context.Context, userID string, filter *dataRaw.Filter,
 	}
 	if filter.MediaTypes != nil {
 		query["mediaType"] = bson.M{"$in": *filter.MediaTypes}
-	}
-	for path, value := range filter.Metadata {
-		query["metadata."+path] = value
 	}
 	if filter.SequenceGroup != nil {
 		query[metadataKeyMinimumSequenceGroup] = *filter.SequenceGroup
