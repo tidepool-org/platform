@@ -70,7 +70,6 @@ func CloneFilter(datum *dataRaw.Filter) *dataRaw.Filter {
 		SequenceNumberFrom:   pointer.Clone(datum.SequenceNumberFrom),
 		SequenceNumberBefore: pointer.Clone(datum.SequenceNumberBefore),
 		ProcessedOrdinalFrom: pointer.Clone(datum.ProcessedOrdinalFrom),
-		Metadata:             metadataTest.CloneMetadataMap(datum.Metadata),
 	}
 }
 
@@ -114,9 +113,6 @@ func NewObjectFromFilter(datum *dataRaw.Filter, objectFormat test.ObjectFormat) 
 	}
 	if datum.ProcessedOrdinalFrom != nil {
 		object["processedOrdinalFrom"] = test.NewObjectFromInt64(*datum.ProcessedOrdinalFrom, objectFormat)
-	}
-	if datum.Metadata != nil {
-		object["metadata"] = metadataTest.NewObjectFromMetadataMap(datum.Metadata, objectFormat)
 	}
 	return object
 }

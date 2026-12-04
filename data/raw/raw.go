@@ -32,21 +32,12 @@ const (
 	// its data set, which the work that processes it writes.
 	MetadataKeyProcessedOrdinal = "processedOrdinal"
 
-	// The metadata keys the incomplete bolus index covers: the boluses whose pump logs Tandem raw data carries without
-	// ending them, each with its bolus id, by which the raw data that ends one finds them.
-	MetadataKeyIncompleteBoluses = "incompleteBoluses"
-	MetadataKeyIncompleteBolusID = "bolusId"
-
 	SortCreatedTime        = "createdTime"
 	SortSequence           = "sequence"
 	SortSequenceDescending = "sequenceDescending"
 
 	ErrorCodeDataRawUpdateConflict = "data-raw-update-conflict"
 )
-
-// MetadataPathExpression matches a path into the metadata: field names separated by periods, none empty or starting
-// with a dollar sign.
-var MetadataPathExpression = regexp.MustCompile(`^[^.$][^.]*(\.[^.$][^.]*)*$`)
 
 // ListOption chooses the sort of List: SortCreatedTime by default, or SortSequence, by minimum sequence group, then
 // minimum sequence number, then created time, with raw data without a sequence first, or SortSequenceDescending, by
@@ -102,10 +93,6 @@ type Filter struct {
 
 	// Raw with a processed ordinal at or after this one; raw without one is excluded
 	ProcessedOrdinalFrom *int64 `json:"processedOrdinalFrom,omitempty" bson:"processedOrdinalFrom,omitempty"`
-
-	// Raw whose metadata has the value at each path (MetadataPathExpression); a path through an array matches any of
-	// its elements. Not parsed. Only an index covers it, as the incomplete bolus index does incomplete bolus ids.
-	Metadata map[string]any `json:"metadata,omitempty" bson:"metadata,omitempty"`
 }
 
 func (f *Filter) Parse(parser structure.ObjectParser) {
@@ -139,11 +126,6 @@ func (f *Filter) Validate(validator structure.Validator) {
 	}
 	validator.Int64("sequenceNumberBefore", f.SequenceNumberBefore).GreaterThanOrEqualTo(0)
 	validator.Int64("processedOrdinalFrom", f.ProcessedOrdinalFrom).GreaterThanOrEqualTo(0)
-	for path := range f.Metadata {
-		if !MetadataPathExpression.MatchString(path) {
-			validator.WithReference("metadata").ReportError(structureValidator.ErrorValueStringNotMatches(path, MetadataPathExpression))
-		}
-	}
 }
 
 func (f *Filter) CreatedTime() *time.Time {
