@@ -1,6 +1,7 @@
 package parser_test
 
 import (
+	"math"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -439,6 +440,8 @@ var _ = Describe("Object", func() {
 				"three": 5.67,
 				"four":  int32(6),
 				"five":  int64(7),
+				"six":   0x1p63,
+				"seven": -0x1p63,
 			})
 			Expect(parser).ToNot(BeNil())
 		})
@@ -487,19 +490,33 @@ var _ = Describe("Object", func() {
 			Expect(*value).To(BeNumerically("==", 7))
 			Expect(base.Error()).ToNot(HaveOccurred())
 		})
+		It("with key with float type at the exclusive upper bound returns nil and reports an ErrorCodeTypeNotInt", func() {
+			Expect(parser.Int("six")).To(BeNil())
+			Expect(base.Error()).To(HaveOccurred())
+			errorsTest.ExpectEqual(base.Error(), errorsTest.WithPointerSource(structureParser.ErrorTypeNotInt(0x1p63), "/six"))
+		})
+
+		It("with key with float type at the inclusive lower bound returns value", func() {
+			value := parser.Int("seven")
+			Expect(value).ToNot(BeNil())
+			Expect(*value).To(BeNumerically("==", math.MinInt64))
+			Expect(base.Error()).ToNot(HaveOccurred())
+		})
 	})
 
 	Context("Int64", func() {
 		var parser *structureParser.Object
 
 		BeforeEach(func() {
-			parser = structureParser.NewObjectParser(base, &map[string]interface{}{
+			parser = structureParser.NewObjectParser(base, &map[string]any{
 				"zero":  false,
 				"one":   3,
 				"two":   4.0,
 				"three": 5.67,
 				"four":  int32(6),
 				"five":  int64(7),
+				"six":   0x1p63,
+				"seven": -0x1p63,
 			})
 			Expect(parser).ToNot(BeNil())
 		})
@@ -509,10 +526,10 @@ var _ = Describe("Object", func() {
 			Expect(base.Error()).ToNot(HaveOccurred())
 		})
 
-		It("with key with different type returns nil and reports an ErrorCodeTypeNotInt", func() {
+		It("with key with different type returns nil and reports an ErrorCodeTypeNotInt6464", func() {
 			Expect(parser.Int64("zero")).To(BeNil())
 			Expect(base.Error()).To(HaveOccurred())
-			errorsTest.ExpectEqual(base.Error(), errorsTest.WithPointerSource(structureParser.ErrorTypeNotInt(false), "/zero"))
+			errorsTest.ExpectEqual(base.Error(), errorsTest.WithPointerSource(structureParser.ErrorTypeNotInt64(false), "/zero"))
 		})
 
 		It("with key with integer type returns value", func() {
@@ -529,10 +546,10 @@ var _ = Describe("Object", func() {
 			Expect(base.Error()).ToNot(HaveOccurred())
 		})
 
-		It("with key with float type and not whole number returns nil and reports an ErrorCodeTypeNotInt", func() {
+		It("with key with float type and not whole number returns nil and reports an ErrorCodeTypeNotInt6464", func() {
 			Expect(parser.Int64("three")).To(BeNil())
 			Expect(base.Error()).To(HaveOccurred())
-			errorsTest.ExpectEqual(base.Error(), errorsTest.WithPointerSource(structureParser.ErrorTypeNotInt(5.67), "/three"))
+			errorsTest.ExpectEqual(base.Error(), errorsTest.WithPointerSource(structureParser.ErrorTypeNotInt64(5.67), "/three"))
 		})
 
 		It("with key with int32 type returns value", func() {
@@ -546,6 +563,18 @@ var _ = Describe("Object", func() {
 			value := parser.Int64("five")
 			Expect(value).ToNot(BeNil())
 			Expect(*value).To(BeNumerically("==", 7))
+			Expect(base.Error()).ToNot(HaveOccurred())
+		})
+		It("with key with float type at the exclusive upper bound returns nil and reports an ErrorCodeTypeNotInt64", func() {
+			Expect(parser.Int64("six")).To(BeNil())
+			Expect(base.Error()).To(HaveOccurred())
+			errorsTest.ExpectEqual(base.Error(), errorsTest.WithPointerSource(structureParser.ErrorTypeNotInt64(0x1p63), "/six"))
+		})
+
+		It("with key with float type at the inclusive lower bound returns value", func() {
+			value := parser.Int64("seven")
+			Expect(value).ToNot(BeNil())
+			Expect(*value).To(BeNumerically("==", math.MinInt64))
 			Expect(base.Error()).ToNot(HaveOccurred())
 		})
 	})

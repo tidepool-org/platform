@@ -155,9 +155,9 @@ func (v *Values) Int64(reference string) *int64 {
 		return nil
 	}
 
-	int64Value, err := strconv.ParseInt(rawValue, 10, 0)
+	int64Value, err := strconv.ParseInt(rawValue, 10, 64)
 	if err != nil {
-		v.base.WithReference(reference).ReportError(structureParser.ErrorTypeNotInt(rawValue))
+		v.base.WithReference(reference).ReportError(structureParser.ErrorTypeNotInt64(rawValue))
 		return nil
 	}
 

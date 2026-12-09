@@ -141,17 +141,13 @@ func (o *Object) Int(reference string) *int {
 		return nil
 	}
 
-	var intValue int
-	if int64Value, int64ValueOk := integerValue(rawValue); int64ValueOk {
-		intValue = int(int64Value)
-	} else {
-		float64Value, float64ValueOk := rawValue.(float64)
-		if !float64ValueOk || math.Trunc(float64Value) != float64Value {
-			o.base.WithReference(reference).ReportError(ErrorTypeNotInt(rawValue))
-			return nil
-		}
-		intValue = int(float64Value)
+	int64Value, int64ValueOk := wholeNumberValue(rawValue)
+	if !int64ValueOk {
+		o.base.WithReference(reference).ReportError(ErrorTypeNotInt(rawValue))
+		return nil
 	}
+
+	intValue := int(int64Value)
 
 	return &intValue
 }
@@ -162,17 +158,13 @@ func (o *Object) Int64(reference string) *int64 {
 		return nil
 	}
 
-	intValue, intValueOk := integerValue(rawValue)
-	if !intValueOk {
-		float64Value, float64ValueOk := rawValue.(float64)
-		if !float64ValueOk || math.Trunc(float64Value) != float64Value {
-			o.base.WithReference(reference).ReportError(ErrorTypeNotInt(rawValue))
-			return nil
-		}
-		intValue = int64(float64Value)
+	int64Value, int64ValueOk := wholeNumberValue(rawValue)
+	if !int64ValueOk {
+		o.base.WithReference(reference).ReportError(ErrorTypeNotInt64(rawValue))
+		return nil
 	}
 
-	return &intValue
+	return &int64Value
 }
 
 func (o *Object) String(reference string) *string {
@@ -408,6 +400,21 @@ func integerValue(rawValue any) (int64, bool) {
 	default:
 		return 0, false
 	}
+}
+
+// wholeNumberValue returns rawValue as an int64 when it is a Go integer or a whole float64 within the int64 range;
+// converting a float64 outside that range to int64 yields an implementation-dependent value
+func wholeNumberValue(rawValue any) (int64, bool) {
+	if int64Value, int64ValueOk := integerValue(rawValue); int64ValueOk {
+		return int64Value, true
+	}
+
+	float64Value, float64ValueOk := rawValue.(float64)
+	if !float64ValueOk || math.Trunc(float64Value) != float64Value || float64Value < -0x1p63 || float64Value >= 0x1p63 {
+		return 0, false
+	}
+
+	return int64(float64Value), true
 }
 
 func (o *Object) raw(reference string) (any, bool) {

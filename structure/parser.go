@@ -70,6 +70,7 @@ type ArrayParser interface {
 	Bool(reference int) *bool
 	Float64(reference int) *float64
 	Int(reference int) *int
+	Int64(reference int) *int64
 	String(reference int) *string
 	StringArray(reference int) *[]string
 	Time(reference int, layout string) *time.Time

@@ -1,7 +1,6 @@
 package parser
 
 import (
-	"math"
 	"strconv"
 	"time"
 
@@ -140,19 +139,30 @@ func (a *Array) Int(reference int) *int {
 		return nil
 	}
 
-	var intValue int
-	if int64Value, int64ValueOk := integerValue(rawValue); int64ValueOk {
-		intValue = int(int64Value)
-	} else {
-		float64Value, float64ValueOk := rawValue.(float64)
-		if !float64ValueOk || math.Trunc(float64Value) != float64Value {
-			a.base.WithReference(strconv.Itoa(reference)).ReportError(ErrorTypeNotInt(rawValue))
-			return nil
-		}
-		intValue = int(float64Value)
+	int64Value, int64ValueOk := wholeNumberValue(rawValue)
+	if !int64ValueOk {
+		a.base.WithReference(strconv.Itoa(reference)).ReportError(ErrorTypeNotInt(rawValue))
+		return nil
 	}
 
+	intValue := int(int64Value)
+
 	return &intValue
+}
+
+func (a *Array) Int64(reference int) *int64 {
+	rawValue, ok := a.raw(reference)
+	if !ok {
+		return nil
+	}
+
+	int64Value, int64ValueOk := wholeNumberValue(rawValue)
+	if !int64ValueOk {
+		a.base.WithReference(strconv.Itoa(reference)).ReportError(ErrorTypeNotInt64(rawValue))
+		return nil
+	}
+
+	return &int64Value
 }
 
 func (a *Array) String(reference int) *string {

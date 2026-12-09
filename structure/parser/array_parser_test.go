@@ -1,6 +1,7 @@
 package parser_test
 
 import (
+	"math"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -447,6 +448,8 @@ var _ = Describe("Array", func() {
 				5.67,
 				int32(6),
 				int64(7),
+				0x1p63,
+				-0x1p63,
 			})
 			Expect(parser).ToNot(BeNil())
 		})
@@ -498,6 +501,98 @@ var _ = Describe("Array", func() {
 			value := parser.Int(5)
 			Expect(value).ToNot(BeNil())
 			Expect(*value).To(BeNumerically("==", 7))
+			Expect(base.Error()).ToNot(HaveOccurred())
+		})
+		It("with index parameter with float type at the exclusive upper bound returns nil and reports an ErrorTypeNotInt", func() {
+			Expect(parser.Int(6)).To(BeNil())
+			Expect(base.Error()).To(HaveOccurred())
+			errorsTest.ExpectEqual(base.Error(), errorsTest.WithPointerSource(structureParser.ErrorTypeNotInt(0x1p63), "/6"))
+		})
+
+		It("with index parameter with float type at the inclusive lower bound returns value", func() {
+			value := parser.Int(7)
+			Expect(value).ToNot(BeNil())
+			Expect(*value).To(BeNumerically("==", math.MinInt64))
+			Expect(base.Error()).ToNot(HaveOccurred())
+		})
+	})
+
+	Context("Int64", func() {
+		var parser *structureParser.Array
+
+		BeforeEach(func() {
+			parser = structureParser.NewArrayParser(base, &[]any{
+				false,
+				3,
+				4.0,
+				5.67,
+				int32(6),
+				int64(7),
+				0x1p63,
+				-0x1p63,
+			})
+			Expect(parser).ToNot(BeNil())
+		})
+
+		It("with index parameter less that the first index in the array returns nil", func() {
+			Expect(parser.Int64(-1)).To(BeNil())
+			Expect(base.Error()).ToNot(HaveOccurred())
+		})
+
+		It("with index parameter greater than the last index in the array returns nil", func() {
+			Expect(parser.Int64(len(parser.References()))).To(BeNil())
+			Expect(base.Error()).ToNot(HaveOccurred())
+		})
+
+		It("with index parameter with different type returns nil and reports an ErrorTypeNotInt64", func() {
+			Expect(parser.Int64(0)).To(BeNil())
+			Expect(base.Error()).To(HaveOccurred())
+			errorsTest.ExpectEqual(base.Error(), errorsTest.WithPointerSource(structureParser.ErrorTypeNotInt64(false), "/0"))
+		})
+
+		It("with index parameter with integer type returns value", func() {
+			value := parser.Int64(1)
+			Expect(value).ToNot(BeNil())
+			Expect(*value).To(BeNumerically("==", 3))
+			Expect(base.Error()).ToNot(HaveOccurred())
+		})
+
+		It("with index parameter with float type and whole number returns value", func() {
+			value := parser.Int64(2)
+			Expect(value).ToNot(BeNil())
+			Expect(*value).To(BeNumerically("==", 4))
+			Expect(base.Error()).ToNot(HaveOccurred())
+		})
+
+		It("with index parameter with float type and not whole number returns nil and reports an ErrorTypeNotInt64", func() {
+			Expect(parser.Int64(3)).To(BeNil())
+			Expect(base.Error()).To(HaveOccurred())
+			errorsTest.ExpectEqual(base.Error(), errorsTest.WithPointerSource(structureParser.ErrorTypeNotInt64(5.67), "/3"))
+		})
+
+		It("with index parameter with int32 type returns value", func() {
+			value := parser.Int64(4)
+			Expect(value).ToNot(BeNil())
+			Expect(*value).To(BeNumerically("==", 6))
+			Expect(base.Error()).ToNot(HaveOccurred())
+		})
+
+		It("with index parameter with int64 type returns value", func() {
+			value := parser.Int64(5)
+			Expect(value).ToNot(BeNil())
+			Expect(*value).To(BeNumerically("==", 7))
+			Expect(base.Error()).ToNot(HaveOccurred())
+		})
+		It("with index parameter with float type at the exclusive upper bound returns nil and reports an ErrorTypeNotInt64", func() {
+			Expect(parser.Int64(6)).To(BeNil())
+			Expect(base.Error()).To(HaveOccurred())
+			errorsTest.ExpectEqual(base.Error(), errorsTest.WithPointerSource(structureParser.ErrorTypeNotInt64(0x1p63), "/6"))
+		})
+
+		It("with index parameter with float type at the inclusive lower bound returns value", func() {
+			value := parser.Int64(7)
+			Expect(value).ToNot(BeNil())
+			Expect(*value).To(BeNumerically("==", math.MinInt64))
 			Expect(base.Error()).ToNot(HaveOccurred())
 		})
 	})
