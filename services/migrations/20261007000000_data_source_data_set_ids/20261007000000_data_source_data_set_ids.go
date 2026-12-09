@@ -43,9 +43,10 @@ func (m *Migration) Initialize(provider application.Provider) error {
 
 	m.CLI().Usage = "Move the data source dataSetId into dataSetIds"
 	m.CLI().Description = "Between 2026-03 and 2026-10 the platform stored the data set of a data source in a single\n" +
-		"   dataSetId field. Data sources reference all of their data sets in dataSetIds again, the last being the\n" +
-		"   current one, and the platform reads a stored dataSetId as the last entry. This migration appends dataSetId\n" +
-		"   to dataSetIds, unless already present, and removes it, so that no document depends on that read path.\n" +
+		"   dataSetId field. Data sources reference all of their data sets in dataSetIds again, in the order they were\n" +
+		"   added, and the platform reads a stored dataSetId as the last entry. This migration appends dataSetId to\n" +
+		"   dataSetIds, unless already present, and removes it, so that no document depends on that read path. An empty\n" +
+		"   dataSetId is removed without being appended.\n" +
 		"   Run after the platform version with dataSetIds is deployed."
 	m.CLI().Authors = []cli.Author{
 		{
@@ -74,7 +75,7 @@ func (m *Migration) execute(ctx context.Context) error {
 
 	repository := dataStore.GetRepository(dataSourcesCollectionName)
 
-	var appendedCount, presentCount, errorCount int
+	var appendedCount, presentCount, emptiedCount, errorCount int
 	lastID := primitive.NilObjectID
 	for {
 		selector := bson.M{
@@ -96,14 +97,13 @@ func (m *Migration) execute(ctx context.Context) error {
 		}
 
 		for _, dataSrc := range dataSources {
-			if dataSrc.DataSetID == "" {
-				m.Logger().WithField("id", dataSrc.ID).Warn("skipping data source with an empty data set id")
-				continue
-			}
+			empty := dataSrc.DataSetID == ""
 			present := slices.Contains(dataSrc.DataSetIDs, dataSrc.DataSetID)
-			if err = m.migrate(ctx, repository, dataSrc, present); err != nil {
+			if err = m.migrate(ctx, repository, dataSrc, empty || present); err != nil {
 				errorCount++
 				m.Logger().WithError(err).WithField("id", dataSrc.ID).Error("unable to migrate data source")
+			} else if empty {
+				emptiedCount++
 			} else if present {
 				presentCount++
 			} else {
@@ -117,25 +117,27 @@ func (m *Migration) execute(ctx context.Context) error {
 		lastID = dataSources[len(dataSources)-1].ObjectID
 	}
 
-	m.Logger().WithFields(log.Fields{"appended": appendedCount, "present": presentCount, "errors": errorCount}).Info("Migrated data sources")
+	m.Logger().WithFields(log.Fields{"appended": appendedCount, "present": presentCount, "emptied": emptiedCount, "errors": errorCount}).Info("Migrated data sources")
 	return nil
 }
 
-// migrate moves dataSetId to the end of dataSetIds, as the newest data set, and removes it. $addToSet leaves
-// a dataSetIds that already holds it unchanged and creates one when the document has none. The revision is
-// bumped as for any update, so a concurrent conditional update of the data source does not apply over it.
-func (m *Migration) migrate(ctx context.Context, repository *storeStructuredMongo.Repository, dataSrc dataSourceDocument, present bool) error {
-	logger := m.Logger().WithFields(log.Fields{"id": dataSrc.ID, "dataSetId": dataSrc.DataSetID, "dataSetIds": dataSrc.DataSetIDs, "present": present})
+// migrate removes dataSetId and, unless skipAppend, adds it to the end of dataSetIds as the most recently added
+// data set ($addToSet creates dataSetIds when the document has none). The revision is bumped as for any update,
+// so a concurrent conditional update of the data source does not apply over it.
+func (m *Migration) migrate(ctx context.Context, repository *storeStructuredMongo.Repository, dataSrc dataSourceDocument, skipAppend bool) error {
+	logger := m.Logger().WithFields(log.Fields{"id": dataSrc.ID, "dataSetId": dataSrc.DataSetID, "dataSetIds": dataSrc.DataSetIDs, "skipAppend": skipAppend})
 	if m.DryRun() {
 		logger.Info("[DRY RUN] migrating data source")
 		return nil
 	}
 
 	update := bson.M{
-		"$addToSet": bson.M{"dataSetIds": dataSrc.DataSetID},
-		"$unset":    bson.M{"dataSetId": ""},
-		"$set":      bson.M{"modifiedTime": time.Now()},
-		"$inc":      bson.M{"revision": 1},
+		"$unset": bson.M{"dataSetId": ""},
+		"$set":   bson.M{"modifiedTime": time.Now()},
+		"$inc":   bson.M{"revision": 1},
+	}
+	if !skipAppend {
+		update["$addToSet"] = bson.M{"dataSetIds": dataSrc.DataSetID}
 	}
 	if _, err := repository.UpdateOne(ctx, bson.M{"_id": dataSrc.ObjectID}, update); err != nil {
 		return err
