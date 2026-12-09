@@ -185,8 +185,8 @@ func (p *Processor) updateDataSourceProviderExternalID() *work.ProcessResult {
 }
 
 func (p *Processor) ensureDataSetForDataSource() *work.ProcessResult {
-	if p.DataSource().DataSetID != nil {
-		return p.FetchDataSetFromDataSource()
+	if p.DataSource().LastDataSetID() != nil {
+		return p.FetchLastDataSetFromDataSource()
 	}
 	return p.CreateDataSetForDataSource(NewDataSetCreate())
 }
