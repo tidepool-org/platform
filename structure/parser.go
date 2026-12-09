@@ -24,6 +24,8 @@ type ObjectParser interface {
 	Bool(reference string) *bool
 	Float64(reference string) *float64
 	Int(reference string) *int
+	Int64(reference string) *int64
+
 	String(reference string) *string
 	StringArray(reference string) *[]string
 	Time(reference string, layout string) *time.Time
@@ -68,6 +70,7 @@ type ArrayParser interface {
 	Bool(reference int) *bool
 	Float64(reference int) *float64
 	Int(reference int) *int
+	Int64(reference int) *int64
 	String(reference int) *string
 	StringArray(reference int) *[]string
 	Time(reference int, layout string) *time.Time
