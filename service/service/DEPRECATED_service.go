@@ -26,8 +26,8 @@ func (d *DEPRECATEDService) Initialize(provider application.Provider) error {
 		return err
 	}
 
-	if err := logSarama.Setup(d.Logger()); err != nil {
-		return errors.Wrap(err, "unable to setup sarama logger")
+	if err := logSarama.Initialize(d.Logger()); err != nil {
+		return errors.Wrap(err, "unable to initialize sarama logger")
 	}
 	if err := d.initializeSecret(); err != nil {
 		return err

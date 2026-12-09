@@ -17,23 +17,23 @@ var _ = Describe("Sarama", func() {
 		logger = logTest.NewLogger()
 	})
 
-	Context("Setup", func() {
+	Context("Initialize", func() {
 		It("returns an error if the logger is missing", func() {
-			Expect(logSarama.Setup(nil)).To(MatchError("logger is missing"))
+			Expect(logSarama.Initialize(nil)).To(MatchError("logger is missing"))
 		})
 
 		It("returns successfully", func() {
-			Expect(logSarama.Setup(logger)).To(Succeed())
+			Expect(logSarama.Initialize(logger)).To(Succeed())
 		})
 	})
 
-	Context("with setup", func() {
+	Context("when initialized", func() {
 		BeforeEach(func() {
-			Expect(logSarama.Setup(logger)).To(Succeed())
+			Expect(logSarama.Initialize(logger)).To(Succeed())
 		})
 
 		It("keeps the logger if the replacement is missing", func() {
-			Expect(logSarama.Setup(nil)).To(MatchError("logger is missing"))
+			Expect(logSarama.Initialize(nil)).To(MatchError("logger is missing"))
 			sarama.Logger.Printf("producer/broker/%d starting up\n", 1)
 			logger.AssertInfo("producer/broker/1 starting up")
 		})

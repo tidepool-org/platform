@@ -29,8 +29,8 @@ func (s *Service) Initialize(provider application.Provider) error {
 		return err
 	}
 
-	if err := logSarama.Setup(s.Logger()); err != nil {
-		return errors.Wrap(err, "unable to setup sarama logger")
+	if err := logSarama.Initialize(s.Logger()); err != nil {
+		return errors.Wrap(err, "unable to initialize sarama logger")
 	}
 	if err := s.initializeSecret(); err != nil {
 		return err

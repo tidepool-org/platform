@@ -13,7 +13,7 @@ import (
 
 // CONCURRENCY: SAFE IFF logger is safe
 
-// Sarama reads its loggers without synchronization, so they are only assigned here and Setup swaps the target
+// Sarama reads its loggers without synchronization, so they are only assigned here and Initialize swaps the target
 func init() {
 	sarama.Logger = &logger{level: log.InfoLevel}
 	sarama.DebugLogger = &logger{level: log.DebugLevel}
@@ -21,8 +21,8 @@ func init() {
 
 var target atomic.Pointer[log.Logger]
 
-// Setup sends the process-wide Sarama loggers, which otherwise discard everything, to the logger
-func Setup(lgr log.Logger) error {
+// Initialize sends the process-wide Sarama loggers, which otherwise discard everything, to the logger
+func Initialize(lgr log.Logger) error {
 	if lgr == nil {
 		return errors.New("logger is missing")
 	}
@@ -35,15 +35,15 @@ type logger struct {
 	level log.Level
 }
 
-func (l *logger) Print(v ...interface{}) {
+func (l *logger) Print(v ...any) {
 	l.log(fmt.Sprint(v...))
 }
 
-func (l *logger) Printf(format string, v ...interface{}) {
+func (l *logger) Printf(format string, v ...any) {
 	l.log(fmt.Sprintf(format, v...))
 }
 
-func (l *logger) Println(v ...interface{}) {
+func (l *logger) Println(v ...any) {
 	l.log(fmt.Sprintln(v...))
 }
 
