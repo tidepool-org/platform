@@ -5,7 +5,7 @@ dist: jammy
 language: go
 
 go:
-  - 1.26.8
+  - 1.27.5
 
 services:
   - docker
