@@ -859,11 +859,10 @@ func (t *TaskRunner) prepareDataSet() error {
 	return nil
 }
 
-// findDataSet returns the newest data set of the data source that still exists.
+// findDataSet returns the most recently added data set of the data source that still exists; Dexcom writes only to that one.
 func (t *TaskRunner) findDataSet() (*data.DataSet, error) {
-	dataSetIDs := pointer.To(t.dataSource.DataSetIDs)
-	for index := len(dataSetIDs) - 1; index >= 0; index-- {
-		if dataSet, err := t.DataClient().GetDataSet(t.context, dataSetIDs[index]); err != nil {
+	for _, dataSetID := range slices.Backward(pointer.To(t.dataSource.DataSetIDs)) {
+		if dataSet, err := t.DataClient().GetDataSet(t.context, dataSetID); err != nil {
 			return nil, ErrorResourceFailureError(errors.Wrap(err, "unable to get data set"))
 		} else if dataSet != nil {
 			return dataSet, nil

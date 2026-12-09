@@ -432,7 +432,7 @@ func (c *DataSourcesRepository) get(ctx context.Context, query bson.M, condition
 type sourceDEPRECATED struct {
 	dataSource.Source `bson:",inline"`
 
-	DataSetID *string `bson:"dataSetId,omitempty"`
+	DataSetID *string `json:"dataSetId,omitempty" bson:"dataSetId,omitempty"`
 }
 
 func (s *sourceDEPRECATED) Modernize() *dataSource.Source {

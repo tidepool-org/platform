@@ -71,7 +71,7 @@ func (p *providerSessionDataSourceMixin) FetchProviderSessionFromDataSource() *w
 }
 
 type DataSourceDataSetMixin interface {
-	FetchDataSetFromDataSource() *work.ProcessResult
+	FetchLastDataSetFromDataSource() *work.ProcessResult
 	CreateDataSetForDataSource(dataSetCreate *data.DataSetCreate) *work.ProcessResult
 }
 
@@ -100,7 +100,8 @@ type dataSourceDataSetMixin struct {
 	dataSetMixin
 }
 
-func (d *dataSourceDataSetMixin) FetchDataSetFromDataSource() *work.ProcessResult {
+// FetchLastDataSetFromDataSource fetches the last data set of the data source, its current data set.
+func (d *dataSourceDataSetMixin) FetchLastDataSetFromDataSource() *work.ProcessResult {
 	if dataSrc := d.DataSource(); dataSrc == nil {
 		return d.Failed(errors.New("data source is missing"))
 	} else if dataSetID := dataSrc.LastDataSetID(); dataSetID == nil {
@@ -110,11 +111,10 @@ func (d *dataSourceDataSetMixin) FetchDataSetFromDataSource() *work.ProcessResul
 	}
 }
 
+// CreateDataSetForDataSource creates a data set and adds it to the data source as its last, current data set.
 func (d *dataSourceDataSetMixin) CreateDataSetForDataSource(dataSetCreate *data.DataSetCreate) *work.ProcessResult {
 	if dataSrc := d.DataSource(); dataSrc == nil {
 		return d.Failed(errors.New("data source is missing"))
-	} else if dataSrc.LastDataSetID() != nil {
-		return d.Failed(errors.New("data source data set id already exists"))
 	} else if result := d.CreateDataSet(dataSrc.UserID, dataSetCreate); result != nil {
 		return result
 	} else {
@@ -152,6 +152,7 @@ type dataSourceDataRawMixin struct {
 	dataRawMixin
 }
 
+// CreateDataRawForDataSource creates raw data in the last data set of the data source, its current data set.
 func (d *dataSourceDataRawMixin) CreateDataRawForDataSource(dataRawCreate *dataRaw.Create, reader io.Reader) *work.ProcessResult {
 	if dataSrc := d.DataSource(); dataSrc == nil {
 		return d.Failed(errors.New("data source is missing"))

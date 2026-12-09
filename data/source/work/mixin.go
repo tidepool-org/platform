@@ -264,6 +264,7 @@ func (m *mixin[M]) EnsureDataSourceHasProviderSessionID() *work.ProcessResult {
 	}
 }
 
+// EnsureDataSourceHasDataSetID ensures the data source has a data set id, so that its last, current data set exists.
 func (m *mixin[M]) EnsureDataSourceHasDataSetID() *work.ProcessResult {
 	if dataSrc := m.DataSource(); dataSrc == nil {
 		return m.Failed(errors.New("data source is missing"))

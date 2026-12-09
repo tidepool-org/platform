@@ -2,6 +2,7 @@ package work_test
 
 import (
 	"context"
+	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -171,17 +172,17 @@ var _ = Describe("mixin", func() {
 				Expect(mixin).ToNot(BeNil())
 			})
 
-			Describe("FetchDataSetFromDataSource", func() {
+			Describe("FetchLastDataSetFromDataSource", func() {
 				It("returns failed result if data source is missing", func() {
 					mockDataSourceMixin.EXPECT().DataSource().Return(nil)
-					Expect(mixin.FetchDataSetFromDataSource()).To(workTest.MatchFailedProcessResultError(MatchError("data source is missing")))
+					Expect(mixin.FetchLastDataSetFromDataSource()).To(workTest.MatchFailedProcessResultError(MatchError("data source is missing")))
 				})
 
 				It("returns failed result if data source data set id is missing", func() {
 					dataSrc := dataSourceTest.RandomSource(test.AllowOptionals())
 					dataSrc.DataSetIDs = nil
 					mockDataSourceMixin.EXPECT().DataSource().Return(dataSrc)
-					Expect(mixin.FetchDataSetFromDataSource()).To(workTest.MatchFailedProcessResultError(MatchError("data source data set id is missing")))
+					Expect(mixin.FetchLastDataSetFromDataSource()).To(workTest.MatchFailedProcessResultError(MatchError("data source data set id is missing")))
 				})
 
 				It("returns successfully", func() {
@@ -190,7 +191,7 @@ var _ = Describe("mixin", func() {
 					dataSrc.DataSetIDs = pointer.From(dataTest.RandomDataSetIDs())
 					mockDataSourceMixin.EXPECT().DataSource().Return(dataSrc)
 					mockDataSetMixin.EXPECT().FetchDataSet(*dataSrc.LastDataSetID()).Return(expectedResult)
-					Expect(mixin.FetchDataSetFromDataSource()).To(Equal(expectedResult))
+					Expect(mixin.FetchLastDataSetFromDataSource()).To(Equal(expectedResult))
 				})
 			})
 
@@ -215,11 +216,6 @@ var _ = Describe("mixin", func() {
 						mockDataSourceMixin.EXPECT().DataSource().Return(dataSrc)
 					})
 
-					It("returns failed result if data source data set id already exists", func() {
-						dataSrc.DataSetIDs = pointer.From(dataTest.RandomDataSetIDs())
-						Expect(mixin.CreateDataSetForDataSource(dataSetCreate)).To(workTest.MatchFailedProcessResultError(MatchError("data source data set id already exists")))
-					})
-
 					It("returns result if create data set returns a result", func() {
 						expectedResult := workTest.RandomFailingProcessResult()
 						mockDataSetMixin.EXPECT().CreateDataSet(dataSrc.UserID, dataSetCreate).Return(expectedResult)
@@ -232,6 +228,17 @@ var _ = Describe("mixin", func() {
 						mockDataSetMixin.EXPECT().CreateDataSet(dataSrc.UserID, dataSetCreate).Return(nil)
 						mockDataSetMixin.EXPECT().DataSet().Return(dataSt)
 						mockDataSourceMixin.EXPECT().UpdateDataSource(&dataSource.Update{DataSetIDs: pointer.From([]string{*dataSt.ID})}).Return(expectedResult)
+						Expect(mixin.CreateDataSetForDataSource(dataSetCreate)).To(Equal(expectedResult))
+					})
+
+					It("returns successfully with the data set added after the existing data sets", func() {
+						dataSetIDs := dataTest.RandomDataSetIDs()
+						dataSrc.DataSetIDs = pointer.From(slices.Clone(dataSetIDs))
+						dataSt := dataTest.RandomDataSet(test.AllowOptionals())
+						expectedResult := workTest.RandomSuccessProcessResult()
+						mockDataSetMixin.EXPECT().CreateDataSet(dataSrc.UserID, dataSetCreate).Return(nil)
+						mockDataSetMixin.EXPECT().DataSet().Return(dataSt)
+						mockDataSourceMixin.EXPECT().UpdateDataSource(&dataSource.Update{DataSetIDs: pointer.From(append(dataSetIDs, *dataSt.ID))}).Return(expectedResult)
 						Expect(mixin.CreateDataSetForDataSource(dataSetCreate)).To(Equal(expectedResult))
 					})
 				})

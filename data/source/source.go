@@ -186,7 +186,9 @@ func (u *Update) IsEmpty() bool {
 	return u.ProviderSessionID == nil && u.ProviderExternalID == nil && u.State == nil && u.Metadata == nil && u.Error == nil && u.DataSetIDs == nil && u.EarliestDataTime == nil && u.LatestDataTime == nil && u.LastImportTime == nil
 }
 
-// Source references every data set of the data source in DataSetIDs, oldest first; the last is the current one.
+// Source references the data sets of the data source in DataSetIDs, in the order they were added. A data source
+// that writes to one data set at a time adds its new data set at the end and writes to the last (LastDataSetID);
+// one that writes to several at once finds the one it needs (HasDataSetID).
 type Source struct {
 	ID                 string               `json:"id" bson:"id"`
 	UserID             string               `json:"userId" bson:"userId"`
@@ -315,6 +317,8 @@ func (s *Source) AddDataSetID(dataSetID string) bool {
 	return true
 }
 
+// LastDataSetID returns the most recently added data set id, the current data set of a data source that writes
+// to one data set at a time.
 func (s *Source) LastDataSetID() *string {
 	if s.DataSetIDs == nil || len(*s.DataSetIDs) == 0 {
 		return nil
