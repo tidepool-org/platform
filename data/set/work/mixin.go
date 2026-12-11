@@ -164,7 +164,7 @@ func (m *mixin) UpdateDataSet(dataSetUpdate *data.DataSetUpdate) *work.ProcessRe
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(m.Context()), 10*time.Second)
 	defer cancel()
 
-	if dataSt, err := m.dataSetClient.UpdateDataSet(ctx, *m.dataSet.ID, dataSetUpdate); err != nil {
+	if dataSt, err := m.dataSetClient.UpdateDataSet(ctx, *m.dataSet.ID, nil, dataSetUpdate); err != nil {
 		return m.Failing(errors.Wrap(err, "unable to update data set"))
 	} else if dataSt == nil {
 		return m.Failed(errors.New("data set is missing"))

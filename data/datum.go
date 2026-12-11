@@ -1,11 +1,15 @@
 package data
 
 import (
+	"context"
 	"time"
+
+	"github.com/tidepool-org/platform/sort"
 
 	"github.com/tidepool-org/platform/metadata"
 	"github.com/tidepool-org/platform/origin"
 	"github.com/tidepool-org/platform/structure"
+	"github.com/tidepool-org/platform/times"
 )
 
 type Datum interface {
@@ -41,7 +45,12 @@ type Datum interface {
 	SetDeletedUserID(deletedUserID *string)
 	DeduplicatorDescriptor() *DeduplicatorDescriptor
 	SetDeduplicatorDescriptor(deduplicatorDescriptor *DeduplicatorDescriptor)
+	GetProvenance() *Provenance
 	SetProvenance(provenance *Provenance)
+	GetRevision() int
+	SetRevision(revision int)
+	GetRevisions() *Revisions
+	SetRevisions(revisions *Revisions)
 }
 
 func DatumAsPointer(datum Datum) *Datum {
@@ -90,6 +99,31 @@ func (d Data) Filter(predicate func(Datum) bool) Data {
 	return filtered
 }
 
+// DataSortFieldTime sorts data by time.
+const DataSortFieldTime = "time"
+
+// DataFilter selects data of the type, of the subtype if any, and with a time within the time range if any, from and
+// to inclusive.
+type DataFilter struct {
+	Type    *string          `json:"type,omitempty"`
+	SubType *string          `json:"subType,omitempty"`
+	Time    *times.TimeRange `json:"time,omitempty"`
+}
+
+func (d *DataFilter) Validate(validator structure.Validator) {
+	validator.String("type", d.Type).Exists().NotEmpty()
+	validator.String("subType", d.SubType).NotEmpty()
+	if d.Time != nil {
+		d.Time.Validate(validator.WithReference("time"))
+	}
+}
+
+type DataAccessor interface {
+	// GetFirstDataSetDatum returns the first active datum of the data set the filter selects, in the order of the
+	// sorts, or nil if there is none.
+	GetFirstDataSetDatum(ctx context.Context, dataSet *DataSet, filter *DataFilter, sorts *sort.Sorts) (Datum, error)
+}
+
 // Provenance of a document.
 //
 // Useful for determining additional actions to take. For example, if the
@@ -129,6 +163,27 @@ func (p *Provenance) Parse(parser structure.ObjectParser) {
 	p.ByUserID = parser.String("byUserId")
 	p.SourceIP = parser.String("sourceIP")
 	p.DataRaw = ParseDataRawReference(parser.WithReferenceObjectParser("dataRaw"))
+}
+
+// Revision is a write that created or changed a datum. The first revision records the creating write and has no
+// Undo. Every later revision's Undo is an RFC 7386 JSON merge patch which, applied to the mutable fields of the
+// datum as stored now, yields them as they were before the write. The provenance is stored, never served.
+type Revision struct {
+	Provenance *Provenance    `json:"-" bson:"provenance,omitempty"`
+	Time       time.Time      `json:"time" bson:"time"`
+	Undo       map[string]any `json:"undo,omitempty" bson:"undo,omitempty"`
+}
+
+type Revisions []*Revision
+
+// DatumUpdate sets and unsets the fields of a datum.
+type DatumUpdate struct {
+	Set   map[string]any `json:"set,omitempty"`
+	Unset map[string]any `json:"unset,omitempty"`
+}
+
+func (d *DatumUpdate) IsEmpty() bool {
+	return len(d.Set) == 0 && len(d.Unset) == 0
 }
 
 type DataRawReference struct {

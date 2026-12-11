@@ -11,6 +11,7 @@ import (
 	"github.com/tidepool-org/platform/pointer"
 	"github.com/tidepool-org/platform/request"
 	"github.com/tidepool-org/platform/service"
+	storeStructured "github.com/tidepool-org/platform/store/structured"
 )
 
 func DataSetsUpdate(dataServiceContext dataService.Context) {
@@ -58,6 +59,12 @@ func DataSetsUpdate(dataServiceContext dataService.Context) {
 		return
 	}
 
+	condition := request.NewCondition()
+	if err = request.DecodeRequestQuery(req.Request, condition); err != nil {
+		request.MustNewResponder(res, req).Error(http.StatusBadRequest, err)
+		return
+	}
+
 	update := data.NewDataSetUpdate()
 	if dataSet.DataSetType != nil && *dataSet.DataSetType == data.DataSetTypeContinuous {
 		if !details.IsService() {
@@ -72,9 +79,12 @@ func DataSetsUpdate(dataServiceContext dataService.Context) {
 		update.State = pointer.FromString(data.DataSetStateClosed)
 	}
 
-	dataSet, err = dataServiceContext.DataRepository().UpdateDataSet(ctx, dataSetID, update)
+	dataSet, err = dataServiceContext.DataRepository().UpdateDataSet(ctx, dataSetID, storeStructured.MapCondition(condition), update)
 	if err != nil {
 		dataServiceContext.RespondWithInternalServerFailure("Unable to update data set", err)
+		return
+	} else if dataSet == nil { // Deleted or, with a condition, at another revision since it was read
+		dataServiceContext.RespondWithError(ErrorDataSetIDNotFound(dataSetID))
 		return
 	}
 

@@ -8,10 +8,11 @@ import (
 	"github.com/tidepool-org/platform/errors"
 	"github.com/tidepool-org/platform/net"
 	"github.com/tidepool-org/platform/pointer"
+	storeStructured "github.com/tidepool-org/platform/store/structured"
 )
 
 type DataSetStore interface {
-	UpdateDataSet(ctx context.Context, id string, update *data.DataSetUpdate) (*data.DataSet, error)
+	UpdateDataSet(ctx context.Context, id string, condition *storeStructured.Condition, update *data.DataSetUpdate) (*data.DataSet, error)
 	DeleteDataSet(ctx context.Context, dataSet *data.DataSet) error
 }
 
@@ -23,6 +24,9 @@ type DataStore interface {
 	DeleteDataSetData(ctx context.Context, dataSet *data.DataSet, selectors *data.Selectors) error
 	DestroyDeletedDataSetData(ctx context.Context, dataSet *data.DataSet, selectors *data.Selectors) error
 	DestroyDataSetData(ctx context.Context, dataSet *data.DataSet, selectors *data.Selectors) error
+
+	GetDataSetDataDocuments(ctx context.Context, dataSet *data.DataSet, selectors *data.Selectors) ([]map[string]any, error)
+	UpdateDataSetDatum(ctx context.Context, dataSet *data.DataSet, selector *data.Selector, update *data.DatumUpdate) error
 
 	ArchiveDeviceDataUsingHashesFromDataSet(ctx context.Context, dataSet *data.DataSet) error
 	UnarchiveDeviceDataUsingHashesFromDataSet(ctx context.Context, dataSet *data.DataSet) error
@@ -101,7 +105,7 @@ func (b *Base) Open(ctx context.Context, dataSet *data.DataSet) (*data.DataSet, 
 	update.Deduplicator = data.NewDeduplicatorDescriptor()
 	update.Deduplicator.Name = pointer.FromString(b.name)
 	update.Deduplicator.Version = pointer.FromString(b.version)
-	return b.DataSetStore.UpdateDataSet(ctx, *dataSet.UploadID, update)
+	return b.DataSetStore.UpdateDataSet(ctx, *dataSet.UploadID, nil, update)
 }
 
 func (b *Base) AddData(ctx context.Context, dataSet *data.DataSet, dataSetData data.Data) error {
@@ -150,7 +154,7 @@ func (b *Base) Close(ctx context.Context, dataSet *data.DataSet) error {
 
 	update := data.NewDataSetUpdate()
 	update.Active = pointer.FromBool(true)
-	if _, err := b.DataSetStore.UpdateDataSet(ctx, *dataSet.UploadID, update); err != nil {
+	if _, err := b.DataSetStore.UpdateDataSet(ctx, *dataSet.UploadID, nil, update); err != nil {
 		return err
 	}
 

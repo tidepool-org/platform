@@ -421,7 +421,7 @@ func (t *Tool) benchmarkPlatformMetaActivate(ctx context.Context, repository dat
 
 	update := data.NewDataSetUpdate()
 	update.State = pointer.FromString("closed")
-	if _, err = repository.UpdateDataSet(ctx, *dataSet.UploadID, update); err != nil {
+	if _, err = repository.UpdateDataSet(ctx, *dataSet.UploadID, nil, update); err != nil {
 		return err
 	}
 
@@ -444,7 +444,7 @@ func (t *Tool) benchmarkPlatformMetaArchiveWithHashes(ctx context.Context, repos
 
 	update := data.NewDataSetUpdate()
 	update.State = pointer.FromString("closed")
-	if _, err = repository.UpdateDataSet(ctx, *dataSet.UploadID, update); err != nil {
+	if _, err = repository.UpdateDataSet(ctx, *dataSet.UploadID, nil, update); err != nil {
 		return err
 	}
 
@@ -471,7 +471,7 @@ func (t *Tool) benchmarkPlatformMetaDeleteOtherData(ctx context.Context, reposit
 
 	update := data.NewDataSetUpdate()
 	update.State = pointer.FromString("closed")
-	if _, err = repository.UpdateDataSet(ctx, *dataSet.UploadID, update); err != nil {
+	if _, err = repository.UpdateDataSet(ctx, *dataSet.UploadID, nil, update); err != nil {
 		return err
 	}
 
@@ -498,7 +498,7 @@ func (t *Tool) benchmarkPlatformMetaDeleteDataSet(ctx context.Context, repositor
 
 	update := data.NewDataSetUpdate()
 	update.State = pointer.FromString("closed")
-	if _, err = repository.UpdateDataSet(ctx, *dataSet.UploadID, update); err != nil {
+	if _, err = repository.UpdateDataSet(ctx, *dataSet.UploadID, nil, update); err != nil {
 		return err
 	}
 
@@ -521,7 +521,7 @@ func (t *Tool) benchmarkPlatformMetaUnarchiveWithHashes(ctx context.Context, rep
 
 	update := data.NewDataSetUpdate()
 	update.State = pointer.FromString("closed")
-	if _, err = repository.UpdateDataSet(ctx, *dataSet.UploadID, update); err != nil {
+	if _, err = repository.UpdateDataSet(ctx, *dataSet.UploadID, nil, update); err != nil {
 		return err
 	}
 
@@ -548,7 +548,7 @@ func (t *Tool) benchmarkPlatformMetaDestroy(ctx context.Context, repository data
 
 	update := data.NewDataSetUpdate()
 	update.State = pointer.FromString("closed")
-	if _, err = repository.UpdateDataSet(ctx, *dataSet.UploadID, update); err != nil {
+	if _, err = repository.UpdateDataSet(ctx, *dataSet.UploadID, nil, update); err != nil {
 		return err
 	}
 
@@ -688,7 +688,7 @@ func (t *Tool) benchmarkPlatformDBUpdateDataSet(ctx context.Context, repository 
 
 	update := data.NewDataSetUpdate()
 	update.Active = pointer.FromBool(true)
-	_, err := repository.UpdateDataSet(ctx, *input.DataSetID, update)
+	_, err := repository.UpdateDataSet(ctx, *input.DataSetID, nil, update)
 	return err
 }
 
@@ -815,7 +815,7 @@ func (t *Tool) createDataSetWithData(ctx context.Context, repository dataStore.D
 	update := data.NewDataSetUpdate()
 	update.Active = pointer.FromBool(true)
 	update.Deduplicator = dataSet.Deduplicator
-	if _, err := repository.UpdateDataSet(ctx, *dataSet.UploadID, update); err != nil {
+	if _, err := repository.UpdateDataSet(ctx, *dataSet.UploadID, nil, update); err != nil {
 		return nil, err
 	}
 

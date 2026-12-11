@@ -15,6 +15,7 @@ import (
 	"github.com/tidepool-org/platform/log"
 	"github.com/tidepool-org/platform/page"
 	"github.com/tidepool-org/platform/pointer"
+	storeStructured "github.com/tidepool-org/platform/store/structured"
 	storeStructuredMongo "github.com/tidepool-org/platform/store/structured/mongo"
 	structureValidator "github.com/tidepool-org/platform/structure/validator"
 )
@@ -128,7 +129,7 @@ func (d *DataSetRepository) createDataSet(ctx context.Context, dataSet *data.Dat
 	return d.GetDataSet(ctx, *dataSet.ID)
 }
 
-func (d *DataSetRepository) updateDataSet(ctx context.Context, id string, update *data.DataSetUpdate, now time.Time) (*data.DataSet, error) {
+func (d *DataSetRepository) updateDataSet(ctx context.Context, id string, condition *storeStructured.Condition, update *data.DataSetUpdate, now time.Time) (*data.DataSet, error) {
 	if ctx == nil {
 		return nil, errors.New("context is missing")
 	}
@@ -136,6 +137,11 @@ func (d *DataSetRepository) updateDataSet(ctx context.Context, id string, update
 		return nil, errors.New("id is missing")
 	} else if !data.IsValidSetID(id) {
 		return nil, errors.New("id is invalid")
+	}
+	if condition == nil {
+		condition = storeStructured.NewCondition()
+	} else if err := structureValidator.New(log.LoggerFromContext(ctx)).Validate(condition); err != nil {
+		return nil, errors.Wrap(err, "condition is invalid")
 	}
 	if update == nil {
 		return nil, errors.New("update is missing")
@@ -145,7 +151,7 @@ func (d *DataSetRepository) updateDataSet(ctx context.Context, id string, update
 
 	now = now.UTC()
 	timestamp := now.Truncate(time.Millisecond)
-	logger := log.LoggerFromContext(ctx).WithFields(log.Fields{"id": id, "update": update})
+	logger := log.LoggerFromContext(ctx).WithFields(log.Fields{"id": id, "condition": condition, "update": update})
 
 	set := bson.M{
 		"modifiedTime": timestamp,
@@ -178,14 +184,30 @@ func (d *DataSetRepository) updateDataSet(ctx context.Context, id string, update
 	if update.TimeZoneOffset != nil {
 		set["timezoneOffset"] = *update.TimeZoneOffset
 	}
-	opts := options.Update().SetUpsert(false) // Can only update an existing document
-	changeInfo, err := d.UpdateMany(ctx, bson.M{"uploadId": id}, d.ConstructUpdate(set, unset), opts)
-	logger.WithFields(log.Fields{"changeInfo": changeInfo, "duration": time.Since(now) / time.Microsecond}).WithError(err).Debug("DataSetRepository.UpdateDataSet")
-	if err != nil {
-		return nil, errors.Wrap(err, "unable to upsert data set")
+	if update.Metadata != nil {
+		set["metadata"] = *update.Metadata
+	}
+	selector := bson.M{"uploadId": id}
+	if condition.Revision != nil {
+		if revision := *condition.Revision; revision == 0 {
+			selector["revision"] = bson.M{"$in": bson.A{0, nil}} // A data set never updated has no revision
+		} else {
+			selector["revision"] = revision
+		}
 	}
 
-	return d.GetDataSet(ctx, id)
+	// The upload id is unique, so the update matches at most one data set, which it returns as written
+	opts := options.FindOneAndUpdate().SetReturnDocument(options.After)
+	var dataSet *data.DataSet
+	err := d.FindOneAndUpdate(ctx, selector, d.ConstructUpdate(set, unset), opts).Decode(&dataSet)
+	logger.WithFields(log.Fields{"duration": time.Since(now) / time.Microsecond}).WithError(err).Debug("DataSetRepository.UpdateDataSet")
+	if stdErrs.Is(err, mongo.ErrNoDocuments) {
+		return nil, nil
+	} else if err != nil {
+		return nil, errors.Wrap(err, "unable to update data set")
+	}
+
+	return dataSet, nil
 }
 
 func (d *DataSetRepository) GetDataSet(ctx context.Context, dataSetID string) (*data.DataSet, error) {

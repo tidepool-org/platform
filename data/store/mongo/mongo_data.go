@@ -12,6 +12,7 @@ import (
 	"github.com/tidepool-org/platform/errors"
 	"github.com/tidepool-org/platform/log"
 	"github.com/tidepool-org/platform/page"
+	storeStructured "github.com/tidepool-org/platform/store/structured"
 )
 
 // DataRepository implements the platform/data/store.DataRepository inteface.
@@ -46,12 +47,12 @@ func (d *DataRepository) CreateDataSet(ctx context.Context, dataSet *data.DataSe
 	return err
 }
 
-func (d *DataRepository) UpdateDataSet(ctx context.Context, id string, update *data.DataSetUpdate) (*data.DataSet, error) {
+func (d *DataRepository) UpdateDataSet(ctx context.Context, id string, condition *storeStructured.Condition, update *data.DataSetUpdate) (*data.DataSet, error) {
 	if ctx == nil {
 		return nil, errors.New("context is missing")
 	}
 
-	return d.DataSetRepository.updateDataSet(ctx, id, update, time.Now().UTC())
+	return d.DataSetRepository.updateDataSet(ctx, id, condition, update, time.Now().UTC())
 }
 
 // DeleteDataSet will actually delete all data and not actually
@@ -103,6 +104,7 @@ func (d *DataRepository) DeleteDataSet(ctx context.Context, dataSet *data.DataSe
 
 	dataSet.DeletedTime = &timestamp
 	dataSet.ModifiedTime = &timestamp
+	dataSet.Revision++
 	return nil
 }
 

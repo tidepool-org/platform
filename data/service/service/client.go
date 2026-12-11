@@ -3,12 +3,16 @@ package service
 import (
 	"context"
 
+	"github.com/tidepool-org/platform/sort"
+
 	"github.com/tidepool-org/platform/data"
 	dataDeduplicator "github.com/tidepool-org/platform/data/deduplicator"
 	dataStore "github.com/tidepool-org/platform/data/store"
 	"github.com/tidepool-org/platform/errors"
 	"github.com/tidepool-org/platform/log"
 	"github.com/tidepool-org/platform/page"
+	"github.com/tidepool-org/platform/request"
+	storeStructured "github.com/tidepool-org/platform/store/structured"
 	"github.com/tidepool-org/platform/summary/types"
 )
 
@@ -69,13 +73,35 @@ func (c *Client) GetDataSet(ctx context.Context, id string) (*data.DataSet, erro
 	return repository.GetDataSet(ctx, id)
 }
 
-func (c *Client) UpdateDataSet(ctx context.Context, id string, update *data.DataSetUpdate) (*data.DataSet, error) {
+func (c *Client) GetFirstDataSetDatum(ctx context.Context, dataSet *data.DataSet, filter *data.DataFilter, sorts *sort.Sorts) (data.Datum, error) {
 	repository := c.dataStore.NewDataRepository()
-	return repository.UpdateDataSet(ctx, id, update)
+	return repository.GetFirstDataSetDatum(ctx, dataSet, filter, sorts)
 }
 
+func (c *Client) UpdateDataSet(ctx context.Context, id string, condition *request.Condition, update *data.DataSetUpdate) (*data.DataSet, error) {
+	repository := c.dataStore.NewDataRepository()
+	return repository.UpdateDataSet(ctx, id, storeStructured.MapCondition(condition), update)
+}
+
+// DeleteDataSet deletes the data set the way the data sets delete endpoint does: through its
+// deduplicator when it has one, so deduplicators that archive other data can undo that first.
 func (c *Client) DeleteDataSet(ctx context.Context, id string) error {
-	panic("Not Implemented!")
+	repository := c.dataStore.NewDataRepository()
+
+	dataSet, err := repository.GetDataSet(ctx, id)
+	if err != nil {
+		return err
+	} else if dataSet == nil {
+		return request.ErrorResourceNotFoundWithID(id)
+	}
+
+	deduplicator, err := c.dataDuplicatorFactory.Get(ctx, dataSet)
+	if err != nil {
+		return errors.Wrap(err, "unable to get deduplicator")
+	} else if deduplicator == nil {
+		return repository.DeleteDataSet(ctx, dataSet)
+	}
+	return deduplicator.Delete(ctx, dataSet)
 }
 
 func (c *Client) CreateDataSetsData(ctx context.Context, dataSetID string, datumArray []data.Datum) error {
