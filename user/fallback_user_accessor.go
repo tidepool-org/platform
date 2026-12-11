@@ -81,8 +81,10 @@ func (f *FallbackLegacyUserAccessor) UpdateUserProfile(ctx context.Context, user
 		return err
 	}
 
-	// This is only meant to be called for migrated profiles so it will return an error if the profile exists unmigrated in seagull
-	if legacyProfile != nil && retrievedFromSeagull && !IsMigrationCompleted(legacyProfile.MigrationStatus) {
+	// This is only meant to be called for migrated profiles or in progress
+	// migrated profiles so it will return an error if the profile exists
+	// unmigrated in seagull
+	if legacyProfile != nil && retrievedFromSeagull && !IsMigrationCompleted(legacyProfile.MigrationStatus) && !IsMigrationInProgress(legacyProfile.MigrationStatus) {
 		return ErrProfileNotMigrated
 	}
 

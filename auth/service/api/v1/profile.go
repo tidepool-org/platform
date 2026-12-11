@@ -32,9 +32,11 @@ func (r *Router) ProfileRoutes() []*rest.Route {
 
 		rest.Put("/v1/users/:userId/profile", r.requireCustodian("userId", r.UpdateProfile)),
 		rest.Post("/v1/users/:userId/profile", r.requireCustodian("userId", r.UpdateProfile)),
+		rest.Post("/v1/users/:userId/relaxedprofile", r.requireCustodian("userId", r.UpdateRelaxedProfile)),
 
 		rest.Put("/v1/users/legacy/:userId/profile", r.requireCustodian("userId", r.UpdateLegacyProfile)),
 		rest.Put("/metadata/:userId/profile", r.requireCustodian("userId", r.UpdateLegacyProfile)),
+		rest.Put("/v1/users/:userId/relaxedprofile", r.requireCustodian("userId", r.UpdateRelaxedProfile)),
 
 		rest.Post("/v1/users/legacy/:userId/profile", r.requireCustodian("userId", r.UpdateLegacyProfile)),
 		rest.Post("/metadata/:userId/profile", r.requireCustodian("userId", r.UpdateLegacyProfile)),
@@ -157,13 +159,9 @@ func (r *Router) GetUsersWithProfiles(res rest.ResponseWriter, req *rest.Request
 				return err
 			}
 			seagullProfile, err := r.getProfile(ctx, userID)
-			if stdErrs.Is(err, user.ErrUserProfileNotFound) || (err == nil && seagullProfile == nil) {
-				return nil
-			}
-			if err != nil {
+			if err != nil && !stdErrs.Is(err, user.ErrUserProfileNotFound) {
 				return err
 			}
-			profile := seagullProfile.ToUserProfile()
 			trustUser := &user.TrustUser{
 				User: *sharedUser,
 				TrustPermissions: user.TrustPermissions{
@@ -171,7 +169,11 @@ func (r *Router) GetUsersWithProfiles(res rest.ResponseWriter, req *rest.Request
 					TrustorPermissions: trustPerms.TrustorPermissions,
 				},
 			}
-			trustUser.Profile = profile
+			// Users without profiles are also returned in the response but only
+			// users with profiles will have their "profile" field set.
+			if seagullProfile != nil {
+				trustUser.Profile = seagullProfile.ToUserProfile()
+			}
 			lock.Lock()
 			results = append(results, trustUser)
 			lock.Unlock()
@@ -229,6 +231,24 @@ func (r *Router) UpdateProfile(res rest.ResponseWriter, req *rest.Request) {
 		return
 	}
 	if err := r.ProfileAccessor().UpdateUserProfile(ctx, userID, profile); err != nil {
+		r.handleUserOrProfileErr(responder, err)
+		return
+	}
+	responder.Data(http.StatusOK, profile)
+}
+
+func (r *Router) UpdateRelaxedProfile(res rest.ResponseWriter, req *rest.Request) {
+	responder := request.MustNewResponder(res, req)
+	ctx := req.Context()
+	userID := req.PathParam("userId")
+	// Decode into type RelaxedProfile for this type to allow for "bad" dates.
+	tempProfile := &user.RelaxedProfile{}
+	if err := request.DecodeRequestBody(req.Request, tempProfile); err != nil {
+		responder.Error(http.StatusBadRequest, err)
+		return
+	}
+	profile := user.Profile(*tempProfile)
+	if err := r.ProfileAccessor().UpdateUserProfile(ctx, userID, &profile); err != nil {
 		r.handleUserOrProfileErr(responder, err)
 		return
 	}
