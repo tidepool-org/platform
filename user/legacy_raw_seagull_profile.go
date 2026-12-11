@@ -105,13 +105,33 @@ func extractSeagullValue(valueRaw string) (valueAsMap map[string]any, err error)
 // this new object as a raw string to be compatible with the seagull
 // collection. This is done to preserve any non profile fields that were
 // stored in the "value" field
-func AddProfileToSeagullValue(valueRaw string, profile *LegacyUserProfile) (updatedValueRaw string, err error) {
+func AddProfileToSeagullValue(valueRaw string, newProfile *LegacyUserProfile) (updatedValueRaw string, err error) {
 	valueObj, err := extractSeagullValue(valueRaw)
 	// If there was an error, just make a new field "value" value.
 	if err != nil {
 		valueObj = map[string]any{}
 	}
-	valueObj["profile"] = profile
+	var mergedProfile LegacyUserProfile
+	// Any fields missing from newProfile but are present in the existing profile
+	// should be kept (as some clients are expecting a PATCH behaviour on profile
+	// updates and only provide changed values)
+	if existingProfileRaw, ok := valueObj["profile"].(map[string]any); ok {
+		_ = MarshalThenUnmarshal(existingProfileRaw, &mergedProfile)
+	}
+
+	// Add set fields in the newProfile to the existing profile to allow for PATCH like behaviour.
+	if newProfile.FullName != "" {
+		mergedProfile.FullName = newProfile.FullName
+	}
+	if newProfile.Patient != nil {
+		patient := *newProfile.Patient
+		mergedProfile.Patient = &patient
+	}
+	if newProfile.Clinic != nil {
+		clinic := *newProfile.Clinic
+		mergedProfile.Clinic = &clinic
+	}
+	valueObj["profile"] = mergedProfile
 	bytes, err := json.Marshal(valueObj)
 	if err != nil {
 		return "", err
