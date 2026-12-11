@@ -159,13 +159,9 @@ func (r *Router) GetUsersWithProfiles(res rest.ResponseWriter, req *rest.Request
 				return err
 			}
 			seagullProfile, err := r.getProfile(ctx, userID)
-			if stdErrs.Is(err, user.ErrUserProfileNotFound) || (err == nil && seagullProfile == nil) {
-				return nil
-			}
-			if err != nil {
+			if err != nil && !stdErrs.Is(err, user.ErrUserProfileNotFound) {
 				return err
 			}
-			profile := seagullProfile.ToUserProfile()
 			trustUser := &user.TrustUser{
 				User: *sharedUser,
 				TrustPermissions: user.TrustPermissions{
@@ -173,7 +169,11 @@ func (r *Router) GetUsersWithProfiles(res rest.ResponseWriter, req *rest.Request
 					TrustorPermissions: trustPerms.TrustorPermissions,
 				},
 			}
-			trustUser.Profile = profile
+			// Users without profiles are also returned in the response but only
+			// users with profiles will have their "profile" field set.
+			if seagullProfile != nil {
+				trustUser.Profile = seagullProfile.ToUserProfile()
+			}
 			lock.Lock()
 			results = append(results, trustUser)
 			lock.Unlock()
