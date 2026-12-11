@@ -4,7 +4,8 @@ import (
 	"context"
 	"time"
 
-	"go.mongodb.org/mongo-driver/bson"
+	"github.com/tidepool-org/platform/sort"
+
 	"go.mongodb.org/mongo-driver/mongo"
 
 	"github.com/onsi/gomega"
@@ -12,6 +13,7 @@ import (
 	"github.com/tidepool-org/platform/data"
 	dataStore "github.com/tidepool-org/platform/data/store"
 	"github.com/tidepool-org/platform/page"
+	storeStructured "github.com/tidepool-org/platform/store/structured"
 	"github.com/tidepool-org/platform/test"
 )
 
@@ -44,9 +46,10 @@ type CreateUserDataSetOutput struct {
 }
 
 type UpdateDataSetInput struct {
-	Context context.Context
-	ID      string
-	Update  *data.DataSetUpdate
+	Context   context.Context
+	ID        string
+	Condition *storeStructured.Condition
+	Update    *data.DataSetUpdate
 }
 
 type UpdateDataSetOutput struct {
@@ -148,29 +151,29 @@ type ListUserDataSetsOutput struct {
 	Error    error
 }
 
-type GetDataSetDocumentsInput struct {
+type GetDataSetDataDocumentsInput struct {
 	Context   context.Context
 	DataSet   *data.DataSet
 	Selectors *data.Selectors
 }
 
-type GetDataSetDocumentsOutput struct {
+type GetDataSetDataDocumentsOutput struct {
 	Documents []map[string]any
 	Error     error
 }
 
 type UpdateDataSetDatumInput struct {
-	Context   context.Context
-	DataSet   *data.DataSet
-	Selectors *data.Selectors
-	Update    bson.M
+	Context  context.Context
+	DataSet  *data.DataSet
+	Selector *data.Selector
+	Update   *data.DatumUpdate
 }
 
 type GetFirstDataSetDatumInput struct {
 	Context context.Context
 	DataSet *data.DataSet
-	Filter  *data.DatumFilter
-	Sort    *data.DatumSort
+	Filter  *data.DataFilter
+	Sorts   *sort.Sorts
 }
 
 type GetFirstDataSetDatumOutput struct {
@@ -289,12 +292,12 @@ type DataRepository struct {
 	GetFirstDataSetDatumInputs      []GetFirstDataSetDatumInput
 	GetFirstDataSetDatumOutputs     []GetFirstDataSetDatumOutput
 
-	GetDataSetDocumentsInvocations int
-	GetDataSetDocumentsInputs      []GetDataSetDocumentsInput
-	GetDataSetDocumentsOutputs     []GetDataSetDocumentsOutput
-	UpdateDataSetDatumInvocations  int
-	UpdateDataSetDatumInputs       []UpdateDataSetDatumInput
-	UpdateDataSetDatumOutputs      []error
+	GetDataSetDataDocumentsInvocations int
+	GetDataSetDataDocumentsInputs      []GetDataSetDataDocumentsInput
+	GetDataSetDataDocumentsOutputs     []GetDataSetDataDocumentsOutput
+	UpdateDataSetDatumInvocations      int
+	UpdateDataSetDatumInputs           []UpdateDataSetDatumInput
+	UpdateDataSetDatumOutputs          []error
 
 	GetLastUpdatedForUserInvocations int
 	GetLastUpdatedForUserInputs      []GetLastUpdatedForUserInput
@@ -356,10 +359,10 @@ func (d *DataRepository) CreateUserDataSet(ctx context.Context, userID string, c
 	return output.DataSet, output.Error
 }
 
-func (d *DataRepository) UpdateDataSet(ctx context.Context, id string, update *data.DataSetUpdate) (*data.DataSet, error) {
+func (d *DataRepository) UpdateDataSet(ctx context.Context, id string, condition *storeStructured.Condition, update *data.DataSetUpdate) (*data.DataSet, error) {
 	d.UpdateDataSetInvocations++
 
-	d.UpdateDataSetInputs = append(d.UpdateDataSetInputs, UpdateDataSetInput{Context: ctx, ID: id, Update: update})
+	d.UpdateDataSetInputs = append(d.UpdateDataSetInputs, UpdateDataSetInput{Context: ctx, ID: id, Condition: condition, Update: update})
 
 	gomega.Expect(d.UpdateDataSetOutputs).ToNot(gomega.BeEmpty())
 
@@ -540,10 +543,10 @@ func (d *DataRepository) GetDataSet(ctx context.Context, id string) (*data.DataS
 	return output.DataSet, output.Error
 }
 
-func (d *DataRepository) GetFirstDataSetDatum(ctx context.Context, dataSet *data.DataSet, filter *data.DatumFilter, sort *data.DatumSort) (data.Datum, error) {
+func (d *DataRepository) GetFirstDataSetDatum(ctx context.Context, dataSet *data.DataSet, filter *data.DataFilter, sorts *sort.Sorts) (data.Datum, error) {
 	d.GetFirstDataSetDatumInvocations++
 
-	d.GetFirstDataSetDatumInputs = append(d.GetFirstDataSetDatumInputs, GetFirstDataSetDatumInput{Context: ctx, DataSet: dataSet, Filter: filter, Sort: sort})
+	d.GetFirstDataSetDatumInputs = append(d.GetFirstDataSetDatumInputs, GetFirstDataSetDatumInput{Context: ctx, DataSet: dataSet, Filter: filter, Sorts: sorts})
 
 	gomega.Expect(d.GetFirstDataSetDatumOutputs).ToNot(gomega.BeEmpty())
 
@@ -552,22 +555,22 @@ func (d *DataRepository) GetFirstDataSetDatum(ctx context.Context, dataSet *data
 	return output.Datum, output.Error
 }
 
-func (d *DataRepository) GetDataSetDocuments(ctx context.Context, dataSet *data.DataSet, selectors *data.Selectors) ([]map[string]any, error) {
-	d.GetDataSetDocumentsInvocations++
+func (d *DataRepository) GetDataSetDataDocuments(ctx context.Context, dataSet *data.DataSet, selectors *data.Selectors) ([]map[string]any, error) {
+	d.GetDataSetDataDocumentsInvocations++
 
-	d.GetDataSetDocumentsInputs = append(d.GetDataSetDocumentsInputs, GetDataSetDocumentsInput{Context: ctx, DataSet: dataSet, Selectors: selectors})
+	d.GetDataSetDataDocumentsInputs = append(d.GetDataSetDataDocumentsInputs, GetDataSetDataDocumentsInput{Context: ctx, DataSet: dataSet, Selectors: selectors})
 
-	gomega.Expect(d.GetDataSetDocumentsOutputs).ToNot(gomega.BeEmpty())
+	gomega.Expect(d.GetDataSetDataDocumentsOutputs).ToNot(gomega.BeEmpty())
 
-	output := d.GetDataSetDocumentsOutputs[0]
-	d.GetDataSetDocumentsOutputs = d.GetDataSetDocumentsOutputs[1:]
+	output := d.GetDataSetDataDocumentsOutputs[0]
+	d.GetDataSetDataDocumentsOutputs = d.GetDataSetDataDocumentsOutputs[1:]
 	return output.Documents, output.Error
 }
 
-func (d *DataRepository) UpdateDataSetDatum(ctx context.Context, dataSet *data.DataSet, selectors *data.Selectors, update bson.M) error {
+func (d *DataRepository) UpdateDataSetDatum(ctx context.Context, dataSet *data.DataSet, selector *data.Selector, update *data.DatumUpdate) error {
 	d.UpdateDataSetDatumInvocations++
 
-	d.UpdateDataSetDatumInputs = append(d.UpdateDataSetDatumInputs, UpdateDataSetDatumInput{Context: ctx, DataSet: dataSet, Selectors: selectors, Update: update})
+	d.UpdateDataSetDatumInputs = append(d.UpdateDataSetDatumInputs, UpdateDataSetDatumInput{Context: ctx, DataSet: dataSet, Selector: selector, Update: update})
 
 	gomega.Expect(d.UpdateDataSetDatumOutputs).ToNot(gomega.BeEmpty())
 
@@ -644,7 +647,7 @@ func (d *DataRepository) Expectations() {
 	gomega.Expect(d.ListUserDataSetsOutputs).To(gomega.BeEmpty())
 	gomega.Expect(d.GetDataSetOutputs).To(gomega.BeEmpty())
 	gomega.Expect(d.GetFirstDataSetDatumOutputs).To(gomega.BeEmpty())
-	gomega.Expect(d.GetDataSetDocumentsOutputs).To(gomega.BeEmpty())
+	gomega.Expect(d.GetDataSetDataDocumentsOutputs).To(gomega.BeEmpty())
 	gomega.Expect(d.UpdateDataSetDatumOutputs).To(gomega.BeEmpty())
 	gomega.Expect(d.GetLastUpdatedForUserOutputs).To(gomega.BeEmpty())
 	gomega.Expect(d.GetUsersWithBGDataSinceOutputs).To(gomega.BeEmpty())

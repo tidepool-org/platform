@@ -4,7 +4,10 @@ import (
 	"context"
 	stdErrors "errors"
 	"fmt"
+	"maps"
 	"time"
+
+	"github.com/tidepool-org/platform/sort"
 
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
@@ -34,6 +37,10 @@ const (
 )
 
 var ErrSelectorsInvalid = errors.New("selectors is invalid")
+
+var dataSortKeys = map[string][]string{
+	data.DataSortFieldTime: {"time"},
+}
 
 func (d *DatumRepository) EnsureIndexes() error {
 	lowerTimeBound, err := time.Parse(time.RFC3339, LowerTimeIndexRaw)
@@ -122,7 +129,7 @@ func (d *DatumRepository) EnsureIndexes() error {
 			},
 			Options: options.Index().
 				SetPartialFilterExpression(bson.D{
-					{Key: "revisions", Value: bson.D{{Key: "$exists", Value: true}}},
+					{Key: "revisions.provenance.dataRaw.id", Value: bson.D{{Key: "$exists", Value: true}}},
 				}).
 				SetName("UserIdRevisionsProvenanceDataRawId"),
 		},
@@ -433,7 +440,7 @@ func (d *DatumRepository) DestroyDataSetData(ctx context.Context, dataSet *data.
 	return nil
 }
 
-func (d *DatumRepository) GetFirstDataSetDatum(ctx context.Context, dataSet *data.DataSet, filter *data.DatumFilter, sort *data.DatumSort) (data.Datum, error) {
+func (d *DatumRepository) GetFirstDataSetDatum(ctx context.Context, dataSet *data.DataSet, filter *data.DataFilter, sorts *sort.Sorts) (data.Datum, error) {
 	if ctx == nil {
 		return nil, errors.New("context is missing")
 	}
@@ -445,18 +452,18 @@ func (d *DatumRepository) GetFirstDataSetDatum(ctx context.Context, dataSet *dat
 	} else if err := structureValidator.New(log.LoggerFromContext(ctx)).Validate(filter); err != nil {
 		return nil, errors.Wrap(err, "filter is invalid")
 	}
-	if sort == nil {
-		return nil, errors.New("sort is missing")
-	} else if err := structureValidator.New(log.LoggerFromContext(ctx)).Validate(sort); err != nil {
-		return nil, errors.Wrap(err, "sort is invalid")
+	if sorts == nil {
+		return nil, errors.New("sorts is missing")
+	} else if err := structureValidator.New(log.LoggerFromContext(ctx)).Validate(sorts); err != nil {
+		return nil, errors.Wrap(err, "sorts is invalid")
 	}
-	direction := 1
-	if *sort.Direction == data.DatumSortDirectionDescending {
-		direction = -1
+	sortDocument, err := storeStructuredMongo.SortDocument(sorts, dataSortKeys)
+	if err != nil {
+		return nil, errors.Wrap(err, "sorts is invalid")
 	}
 
 	now := time.Now()
-	logger := log.LoggerFromContext(ctx).WithFields(log.Fields{"dataSetId": *dataSet.UploadID, "filter": filter, "sort": sort})
+	logger := log.LoggerFromContext(ctx).WithFields(log.Fields{"dataSetId": *dataSet.UploadID, "filter": filter, "sorts": sorts})
 
 	// The user, active and type select the UserIdTypeWeighted_v2 index, which is sorted by time
 	selector := bson.M{
@@ -481,19 +488,20 @@ func (d *DatumRepository) GetFirstDataSetDatum(ctx context.Context, dataSet *dat
 			selector["time"] = timeSelector
 		}
 	}
-	raw, err := d.FindOne(ctx, selector, options.FindOne().SetSort(bson.D{{Key: *sort.Field, Value: direction}})).Raw()
-	if errors.Is(err, mongo.ErrNoDocuments) {
+	raw, err := d.FindOne(ctx, selector, options.FindOne().SetSort(sortDocument)).Raw()
+	if stdErrors.Is(err, mongo.ErrNoDocuments) {
 		return nil, nil
 	} else if err != nil {
 		logger.WithError(err).Error("Unable to get first data set datum")
-		return nil, fmt.Errorf("unable to get first data set datum: %w", err)
+		return nil, errors.Wrap(err, "unable to get first data set datum")
 	}
 
 	datum, err := decodeDatum(ctx, dataSet, raw)
 	if err != nil {
 		logger.WithError(err).Error("Unable to decode first data set datum")
-		return nil, fmt.Errorf("unable to decode first data set datum: %w", err)
+		return nil, errors.Wrap(err, "unable to decode first data set datum")
 	}
+	datum.SetActive(true) // Only active data is selected, but the parser does not read it
 
 	logger.WithField("duration", time.Since(now)/time.Microsecond).Debug("GetFirstDataSetDatum")
 	return datum, nil
@@ -519,7 +527,7 @@ func decodeDatum(ctx context.Context, dataSet *data.DataSet, raw bson.Raw) (data
 	return *datum, nil
 }
 
-func (d *DatumRepository) GetDataSetDocuments(ctx context.Context, dataSet *data.DataSet, selectors *data.Selectors) ([]map[string]any, error) {
+func (d *DatumRepository) GetDataSetDataDocuments(ctx context.Context, dataSet *data.DataSet, selectors *data.Selectors) ([]map[string]any, error) {
 	if ctx == nil {
 		return nil, errors.New("context is missing")
 	}
@@ -543,67 +551,58 @@ func (d *DatumRepository) GetDataSetDocuments(ctx context.Context, dataSet *data
 
 	cursor, err := d.Find(ctx, selector)
 	if err != nil {
-		logger.WithError(err).Error("Unable to get data set documents")
-		return nil, fmt.Errorf("unable to get data set documents: %w", err)
+		logger.WithError(err).Error("Unable to get data set data documents")
+		return nil, errors.Wrap(err, "unable to get data set data documents")
 	}
-	defer cursor.Close(ctx)
+	defer storeStructuredMongo.CloseCursor(ctx, cursor)
 
 	documents := []map[string]any{}
 	for cursor.Next(ctx) {
 		document, err := storeStructuredMongo.DecodeDocument(cursor.Current)
 		if err != nil {
-			logger.WithError(err).Error("Unable to decode data set document")
-			return nil, fmt.Errorf("unable to decode data set document: %w", err)
+			logger.WithError(err).Error("Unable to decode data set data document")
+			return nil, errors.Wrap(err, "unable to decode data set data document")
 		}
 		documents = append(documents, document)
 	}
 	if err = cursor.Err(); err != nil {
-		logger.WithError(err).Error("Unable to get data set documents")
-		return nil, fmt.Errorf("unable to get data set documents: %w", err)
+		logger.WithError(err).Error("Unable to get data set data documents")
+		return nil, errors.Wrap(err, "unable to get data set data documents")
 	}
 
-	logger.WithFields(log.Fields{"count": len(documents), "duration": time.Since(now) / time.Microsecond}).Debug("GetDataSetDocuments")
+	logger.WithFields(log.Fields{"count": len(documents), "duration": time.Since(now) / time.Microsecond}).Debug("GetDataSetDataDocuments")
 	return documents, nil
 }
 
-func (d *DatumRepository) UpdateDataSetDatum(ctx context.Context, dataSet *data.DataSet, selectors *data.Selectors, update bson.M) error {
+func (d *DatumRepository) UpdateDataSetDatum(ctx context.Context, dataSet *data.DataSet, selector *data.Selector, update *data.DatumUpdate) error {
 	if ctx == nil {
 		return errors.New("context is missing")
 	}
 	if err := validateDataSet(dataSet); err != nil {
 		return err
 	}
-	selector, err := validateAndTranslateDatumSelector(ctx, selectors)
+	query, err := validateAndTranslateDatumSelector(ctx, selector)
 	if err != nil {
 		return err
 	}
-	if len(update) == 0 {
+	if update == nil || update.IsEmpty() {
 		return errors.New("update is missing")
 	}
 
 	now := time.Now()
-	logger := log.LoggerFromContext(ctx).WithFields(log.Fields{"dataSetId": *dataSet.UploadID, "selector": selector})
+	logger := log.LoggerFromContext(ctx).WithFields(log.Fields{"dataSetId": *dataSet.UploadID, "selector": query})
 
-	selector["_userId"] = dataSet.UserID
-	selector["uploadId"] = dataSet.UploadID
+	query["_userId"] = dataSet.UserID
+	query["uploadId"] = dataSet.UploadID
+	query["deletedTime"] = bson.M{"$exists": false}
 	stamped := bson.M{}
-	for key, value := range update {
-		stamped[key] = value
-	}
-	set := bson.M{}
-	if existing, ok := stamped["$set"].(bson.M); ok {
-		for key, value := range existing {
-			set[key] = value
-		}
-	}
-	set["modifiedTime"] = now.UTC().Truncate(time.Millisecond)
-	stamped["$set"] = set
-	stamped["$inc"] = bson.M{"_version": 1}
+	maps.Copy(stamped, update.Set)
+	stamped["modifiedTime"] = now.UTC().Truncate(time.Millisecond)
 
-	result, err := d.UpdateOne(ctx, selector, stamped)
+	result, err := d.UpdateOne(ctx, query, d.ConstructUpdate(stamped, update.Unset))
 	if err != nil {
 		logger.WithError(err).Error("Unable to update data set datum")
-		return fmt.Errorf("unable to update data set datum: %w", err)
+		return errors.Wrap(err, "unable to update data set datum")
 	}
 	logger.WithFields(log.Fields{"matchedCount": result.MatchedCount, "duration": time.Since(now) / time.Microsecond}).Debug("UpdateDataSetDatum")
 	if result.MatchedCount == 0 {
@@ -774,32 +773,25 @@ func (d *DatumRepository) UnarchiveDeviceDataUsingHashesFromDataSet(ctx context.
 // origin.time to time.Time and add additional qualifiers to the database selector that document origin.time must be
 // greater than or equal to the incoming selector origin.time. For now, we can only query on id and origin.id.
 // See: https://tidepool.atlassian.net/browse/BACK-3548
-// validateAndTranslateDatumSelector translates the one selector that identifies a datum to update: its origin id,
-// and the version it was read at when given, where zero matches a document without a version as well as an
-// explicit zero.
-func validateAndTranslateDatumSelector(ctx context.Context, selectors *data.Selectors) (bson.M, error) {
-	if selectors == nil {
-		return nil, errors.New("selectors is missing")
-	} else if err := structureValidator.New(log.LoggerFromContext(ctx)).Validate(selectors); err != nil {
+// validateAndTranslateDatumSelector translates the selector of a datum to update: its origin id, and the revision it
+// was read at when given, where zero matches a datum without a revision as well as an explicit zero.
+func validateAndTranslateDatumSelector(ctx context.Context, selector *data.Selector) (bson.M, error) {
+	if selector == nil {
+		return nil, errors.New("selector is missing")
+	} else if err := structureValidator.New(log.LoggerFromContext(ctx)).Validate(selector); err != nil {
 		return nil, stdErrors.Join(ErrSelectorsInvalid, err)
-	} else if len(*selectors) != 1 {
-		return nil, errors.New("selectors is invalid, exactly one selector allowed")
-	}
-	selector := (*selectors)[0]
-	if selector.Origin == nil || selector.Origin.ID == nil {
-		return nil, errors.New("selectors is invalid, only an origin selector allowed")
+	} else if selector.Origin == nil || selector.Origin.ID == nil {
+		return nil, errors.New("selector is invalid, only an origin selector allowed")
 	}
 	filter := bson.M{"origin.id": *selector.Origin.ID}
-	if selector.Version != nil {
-		if *selector.Version > 0 {
-			filter["_version"] = *selector.Version
-		} else {
-			filter["_version"] = bson.M{"$in": bson.A{nil, 0}}
-		}
+	if selector.Revision != nil {
+		filter["revision"] = translateRevision(*selector.Revision)
 	}
 	return filter, nil
 }
 
+// validateAndTranslateSelectors translates selectors of one kind: those without a revision into one $in on the key of
+// the kind, and each with a revision into its own clause, matched by either.
 func validateAndTranslateSelectors(ctx context.Context, selectors *data.Selectors) (filter bson.M, hasOriginID bool, err error) {
 	if selectors == nil {
 		return bson.M{}, false, nil
@@ -807,47 +799,62 @@ func validateAndTranslateSelectors(ctx context.Context, selectors *data.Selector
 		return nil, false, stdErrors.Join(ErrSelectorsInvalid, err)
 	}
 
-	var selectorIDs []string
-	var selectorDeduplicatorHashes []string
-	var selectorOriginIDs []string
-	var selectorDataRawIDs []string
+	var key string
+	var values []string
+	var clauses []bson.M
 	for _, selector := range *selectors {
-		if selector != nil {
-			if selector.ID != nil {
-				selectorIDs = append(selectorIDs, *selector.ID)
-			} else if selector.Deduplicator != nil && selector.Deduplicator.Hash != nil {
-				selectorDeduplicatorHashes = append(selectorDeduplicatorHashes, *selector.Deduplicator.Hash)
-			} else if selector.Origin != nil && selector.Origin.ID != nil {
-				selectorOriginIDs = append(selectorOriginIDs, *selector.Origin.ID)
-			} else if selector.DataRaw != nil && selector.DataRaw.ID != nil {
-				selectorDataRawIDs = append(selectorDataRawIDs, *selector.DataRaw.ID)
-			}
+		if selector == nil {
+			continue
+		}
+		selectorKey, value := translateSelector(selector)
+		if selectorKey == "" {
+			continue
+		} else if key == "" {
+			key = selectorKey
+		} else if key != selectorKey {
+			return nil, false, errors.New("selectors is invalid, only one type of selector allowed")
+		}
+		if selector.Revision != nil {
+			clauses = append(clauses, bson.M{key: value, "revision": translateRevision(*selector.Revision)})
+		} else {
+			values = append(values, value)
 		}
 	}
 
-	var filters []bson.M
-	if len(selectorIDs) > 0 {
-		filters = append(filters, bson.M{"id": bson.M{"$in": selectorIDs}})
+	if len(values) > 0 {
+		clauses = append(clauses, bson.M{key: bson.M{"$in": values}})
 	}
-	if len(selectorDeduplicatorHashes) > 0 {
-		filters = append(filters, bson.M{"_deduplicator.hash": bson.M{"$in": selectorDeduplicatorHashes}})
-	}
-	if len(selectorOriginIDs) > 0 {
-		filters = append(filters, bson.M{"origin.id": bson.M{"$in": selectorOriginIDs}})
-	}
-	if len(selectorDataRawIDs) > 0 {
-		// The revisions existence predicate lets the planner use the partial index
-		filters = append(filters, bson.M{"revisions": bson.M{"$exists": true}, "revisions.provenance.dataRaw.id": bson.M{"$in": selectorDataRawIDs}})
-	}
-
-	switch len(filters) {
+	switch len(clauses) {
 	case 0:
 		return nil, false, errors.New("selectors is empty")
 	case 1:
-		return filters[0], len(selectorOriginIDs) > 0, nil
+		filter = clauses[0]
 	default:
-		return nil, false, errors.New("selectors is invalid, only one type of selector allowed")
+		filter = bson.M{"$or": clauses}
 	}
+	return filter, key == "origin.id", nil
+}
+
+// translateSelector returns the key and value that the selector matches a datum by, or an empty key if none.
+func translateSelector(selector *data.Selector) (string, string) {
+	if selector.ID != nil {
+		return "id", *selector.ID
+	} else if selector.Deduplicator != nil && selector.Deduplicator.Hash != nil {
+		return "_deduplicator.hash", *selector.Deduplicator.Hash
+	} else if selector.Origin != nil && selector.Origin.ID != nil {
+		return "origin.id", *selector.Origin.ID
+	} else if selector.Provenance != nil && selector.Provenance.DataRaw != nil && selector.Provenance.DataRaw.ID != nil {
+		return "revisions.provenance.dataRaw.id", *selector.Provenance.DataRaw.ID
+	}
+	return "", ""
+}
+
+// translateRevision matches a datum at the revision, where zero matches a datum without a revision as well.
+func translateRevision(revision int) any {
+	if revision > 0 {
+		return revision
+	}
+	return bson.M{"$in": bson.A{nil, 0}}
 }
 
 func (d *DatumRepository) GetDataRange(ctx context.Context, userID string, typ []string, status *data.UserDataStatus) (*mongo.Cursor, error) {

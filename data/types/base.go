@@ -28,6 +28,8 @@ const (
 	IdentityFieldsVersionDataSetID = "data-set-id"
 )
 
+// Fields set by the server must be tagged with revision:"omit", so the revisions
+// of the origin revise deduplicator neither record nor undo them.
 type Base struct {
 	Active            bool                          `json:"-" bson:"_active" revision:"omit"`
 	Annotations       *metadata.MetadataArray       `json:"annotations,omitempty" bson:"annotations,omitempty"`
@@ -52,7 +54,8 @@ type Base struct {
 	Origin            *origin.Origin                `json:"origin,omitempty" bson:"origin,omitempty"`
 	Payload           *metadata.Metadata            `json:"payload,omitempty" bson:"payload,omitempty"`
 	Provenance        *data.Provenance              `json:"-" bson:"provenance,omitempty" revision:"omit"`
-	Revisions         *[]data.Revision              `json:"revisions,omitempty" bson:"revisions,omitempty" revision:"omit"`
+	Revision          int                           `json:"revision,omitempty" bson:"revision,omitempty" revision:"omit"`
+	Revisions         *data.Revisions               `json:"revisions,omitempty" bson:"revisions,omitempty" revision:"omit"`
 	Source            *string                       `json:"source,omitempty" bson:"source,omitempty"`
 	Tags              *[]string                     `json:"tags,omitempty" bson:"tags,omitempty"`
 	Time              *time.Time                    `json:"time,omitempty" bson:"time,omitempty"`
@@ -214,6 +217,7 @@ func (b *Base) Validate(validator structure.Validator) {
 	if validator.Origin() <= structure.OriginStore {
 		validator.String("_userId", b.UserID).Exists().Using(user.IDValidator)
 		validator.Int("_version", &b.VersionInternal).Exists().GreaterThanOrEqualTo(data.VersionInternalMinimum)
+		validator.Int("revision", &b.Revision).GreaterThanOrEqualTo(data.RevisionMinimum)
 	}
 }
 
@@ -382,20 +386,20 @@ func (b *Base) SetProvenance(provenance *data.Provenance) {
 	b.Provenance = provenance
 }
 
-func (b *Base) GetRevisions() *[]data.Revision {
+func (b *Base) GetRevision() int {
+	return b.Revision
+}
+
+func (b *Base) SetRevision(revision int) {
+	b.Revision = revision
+}
+
+func (b *Base) GetRevisions() *data.Revisions {
 	return b.Revisions
 }
 
-func (b *Base) SetRevisions(revisions *[]data.Revision) {
+func (b *Base) SetRevisions(revisions *data.Revisions) {
 	b.Revisions = revisions
-}
-
-func (b *Base) GetVersionInternal() int {
-	return b.VersionInternal
-}
-
-func (b *Base) SetVersionInternal(versionInternal int) {
-	b.VersionInternal = versionInternal
 }
 
 // DeriveChildOriginID gives a child datum added during normalization an origin id derived from its parent's

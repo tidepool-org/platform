@@ -113,52 +113,55 @@ var _ = Describe("Data", func() {
 		})
 	})
 
-	Context("DatumSortFields", func() {
-		It("returns the fields data sort by", func() {
-			Expect(data.DatumSortFields()).To(Equal([]string{"time"}))
-		})
-	})
+	Context("SelectorProvenance", func() {
+		Context("Matches", func() {
+			id := pointer.FromString(data.NewID())
 
-	Context("DatumSortDirections", func() {
-		It("returns the directions data sort in", func() {
-			Expect(data.DatumSortDirections()).To(Equal([]string{"ascending", "descending"}))
-		})
-	})
-
-	Context("DatumSort", func() {
-		Context("Validate", func() {
-			DescribeTable("validates the datum sort",
-				func(mutator func(sort *data.DatumSort), expectedErrors ...error) {
-					sort := &data.DatumSort{Field: pointer.FromString("time"), Direction: pointer.FromString("descending")}
-					mutator(sort)
-					errorsTest.ExpectEqual(structureValidator.New(logTest.NewLogger()).Validate(sort), expectedErrors...)
+			DescribeTable("return the expected results when the selector provenance",
+				func(provenance *data.SelectorProvenance, otherProvenance *data.SelectorProvenance, expectedResult bool) {
+					Expect(provenance.Matches(otherProvenance)).To(Equal(expectedResult))
 				},
-				Entry("succeeds", func(sort *data.DatumSort) {}),
-				Entry("ascending", func(sort *data.DatumSort) { sort.Direction = pointer.FromString("ascending") }),
-				Entry("field missing", func(sort *data.DatumSort) { sort.Field = nil }, errorsTest.WithPointerSource(structureValidator.ErrorValueNotExists(), "/field")),
-				Entry("field invalid", func(sort *data.DatumSort) { sort.Field = pointer.FromString("modifiedTime") }, errorsTest.WithPointerSource(structureValidator.ErrorValueStringNotOneOf("modifiedTime", []string{"time"}), "/field")),
-				Entry("direction missing", func(sort *data.DatumSort) { sort.Direction = nil }, errorsTest.WithPointerSource(structureValidator.ErrorValueNotExists(), "/direction")),
-				Entry("direction invalid", func(sort *data.DatumSort) { sort.Direction = pointer.FromString("sideways") }, errorsTest.WithPointerSource(structureValidator.ErrorValueStringNotOneOf("sideways", []string{"ascending", "descending"}), "/direction")),
+				Entry("both are nil", nil, nil, false),
+				Entry("provenance is nil", nil, &data.SelectorProvenance{DataRaw: &data.SelectorDataRaw{ID: id}}, false),
+				Entry("other provenance is nil", &data.SelectorProvenance{DataRaw: &data.SelectorDataRaw{ID: id}}, nil, false),
+				Entry("data raw is nil", &data.SelectorProvenance{}, &data.SelectorProvenance{DataRaw: &data.SelectorDataRaw{ID: id}}, false),
+				Entry("data raw id mismatch", &data.SelectorProvenance{DataRaw: &data.SelectorDataRaw{ID: id}}, &data.SelectorProvenance{DataRaw: &data.SelectorDataRaw{ID: pointer.FromString("mismatch")}}, false),
+				Entry("data raw id match", &data.SelectorProvenance{DataRaw: &data.SelectorDataRaw{ID: id}}, &data.SelectorProvenance{DataRaw: &data.SelectorDataRaw{ID: id}}, true),
+			)
+		})
+
+		Context("Validate", func() {
+			DescribeTable("validates the selector provenance",
+				func(provenance *data.SelectorProvenance, expectedErrors ...error) {
+					errorsTest.ExpectEqual(structureValidator.New(logTest.NewLogger()).Validate(provenance), expectedErrors...)
+				},
+				Entry("succeeds", &data.SelectorProvenance{DataRaw: &data.SelectorDataRaw{ID: pointer.FromString(data.NewID())}}),
+				Entry("data raw missing", &data.SelectorProvenance{}, errorsTest.WithPointerSource(structureValidator.ErrorValueNotExists(), "/dataRaw")),
+				Entry("data raw id missing", &data.SelectorProvenance{DataRaw: &data.SelectorDataRaw{}}, errorsTest.WithPointerSource(structureValidator.ErrorValueNotExists(), "/dataRaw/id")),
 			)
 		})
 	})
 
-	Context("DatumFilter", func() {
+	It("DataSortFieldTime is expected", func() {
+		Expect(data.DataSortFieldTime).To(Equal("time"))
+	})
+
+	Context("DataFilter", func() {
 		Context("Validate", func() {
 			from := time.Now().Add(-time.Hour)
 			to := time.Now()
 
-			DescribeTable("validates the datum filter",
-				func(filter *data.DatumFilter, expectedErrors ...error) {
+			DescribeTable("validates the data filter",
+				func(filter *data.DataFilter, expectedErrors ...error) {
 					errorsTest.ExpectEqual(structureValidator.New(logTest.NewLogger()).Validate(filter), expectedErrors...)
 				},
-				Entry("type", &data.DatumFilter{Type: pointer.FromString("basal")}),
-				Entry("type, subtype and time range", &data.DatumFilter{Type: pointer.FromString("deviceEvent"), SubType: pointer.FromString("status"), Time: &times.TimeRange{From: &from, To: &to}}),
-				Entry("time range end only", &data.DatumFilter{Type: pointer.FromString("basal"), Time: &times.TimeRange{To: &to}}),
-				Entry("type missing", &data.DatumFilter{}, errorsTest.WithPointerSource(structureValidator.ErrorValueNotExists(), "/type")),
-				Entry("type empty", &data.DatumFilter{Type: pointer.FromString("")}, errorsTest.WithPointerSource(structureValidator.ErrorValueEmpty(), "/type")),
-				Entry("subtype empty", &data.DatumFilter{Type: pointer.FromString("deviceEvent"), SubType: pointer.FromString("")}, errorsTest.WithPointerSource(structureValidator.ErrorValueEmpty(), "/subType")),
-				Entry("time range end before start", &data.DatumFilter{Type: pointer.FromString("basal"), Time: &times.TimeRange{From: &to, To: &from}}, errorsTest.WithPointerSource(structureValidator.ErrorValueTimeNotAfter(from, to), "/time/to")),
+				Entry("type", &data.DataFilter{Type: pointer.FromString("basal")}),
+				Entry("type, subtype and time range", &data.DataFilter{Type: pointer.FromString("deviceEvent"), SubType: pointer.FromString("status"), Time: &times.TimeRange{From: &from, To: &to}}),
+				Entry("time range end only", &data.DataFilter{Type: pointer.FromString("basal"), Time: &times.TimeRange{To: &to}}),
+				Entry("type missing", &data.DataFilter{}, errorsTest.WithPointerSource(structureValidator.ErrorValueNotExists(), "/type")),
+				Entry("type empty", &data.DataFilter{Type: pointer.FromString("")}, errorsTest.WithPointerSource(structureValidator.ErrorValueEmpty(), "/type")),
+				Entry("subtype empty", &data.DataFilter{Type: pointer.FromString("deviceEvent"), SubType: pointer.FromString("")}, errorsTest.WithPointerSource(structureValidator.ErrorValueEmpty(), "/subType")),
+				Entry("time range end before start", &data.DataFilter{Type: pointer.FromString("basal"), Time: &times.TimeRange{From: &to, To: &from}}, errorsTest.WithPointerSource(structureValidator.ErrorValueTimeNotAfter(from, to), "/time/to")),
 			)
 		})
 	})
@@ -169,30 +172,41 @@ var _ = Describe("Data", func() {
 				func(selector *data.Selector, expectedErrors ...error) {
 					errorsTest.ExpectEqual(structureValidator.New(logTest.NewLogger()).Validate(selector), expectedErrors...)
 				},
-				Entry("data raw", &data.Selector{DataRaw: &data.SelectorDataRaw{ID: pointer.FromString(data.NewID())}}),
-				Entry("data raw id missing", &data.Selector{DataRaw: &data.SelectorDataRaw{}}, errorsTest.WithPointerSource(structureValidator.ErrorValueNotExists(), "/dataRaw/id")),
-				Entry("data raw with id", &data.Selector{ID: pointer.FromString(data.NewID()), DataRaw: &data.SelectorDataRaw{ID: pointer.FromString(data.NewID())}}, errorsTest.WithPointerSource(structureValidator.ErrorValueExists(), "/dataRaw")),
-				Entry("data raw with deduplicator", &data.Selector{Deduplicator: &data.SelectorDeduplicator{Hash: pointer.FromString(data.NewID())}, DataRaw: &data.SelectorDataRaw{ID: pointer.FromString(data.NewID())}}, errorsTest.WithPointerSource(structureValidator.ErrorValueExists(), "/dataRaw")),
-				Entry("data raw with origin", &data.Selector{Origin: &data.SelectorOrigin{ID: pointer.FromString(data.NewID())}, DataRaw: &data.SelectorDataRaw{ID: pointer.FromString(data.NewID())}}, errorsTest.WithPointerSource(structureValidator.ErrorValueExists(), "/dataRaw")),
-				Entry("data raw with time", &data.Selector{Time: pointer.FromTime(time.Now()), DataRaw: &data.SelectorDataRaw{ID: pointer.FromString(data.NewID())}}, errorsTest.WithPointerSource(structureValidator.ErrorValueExists(), "/time")),
-				Entry("nothing", &data.Selector{}, errorsTest.WithPointerSource(structureValidator.ErrorValuesNotExistForOne("id", "deduplicator", "origin", "dataRaw"), "")),
-				Entry("id with version", &data.Selector{ID: pointer.FromString(data.NewID()), Version: pointer.FromInt(0)}),
+				Entry("provenance", &data.Selector{Provenance: &data.SelectorProvenance{DataRaw: &data.SelectorDataRaw{ID: pointer.FromString(data.NewID())}}}),
+				Entry("provenance data raw id missing", &data.Selector{Provenance: &data.SelectorProvenance{DataRaw: &data.SelectorDataRaw{}}}, errorsTest.WithPointerSource(structureValidator.ErrorValueNotExists(), "/provenance/dataRaw/id")),
+				Entry("provenance with id", &data.Selector{ID: pointer.FromString(data.NewID()), Provenance: &data.SelectorProvenance{DataRaw: &data.SelectorDataRaw{ID: pointer.FromString(data.NewID())}}}, errorsTest.WithPointerSource(structureValidator.ErrorValueExists(), "/provenance")),
+				Entry("provenance with deduplicator", &data.Selector{Deduplicator: &data.SelectorDeduplicator{Hash: pointer.FromString(data.NewID())}, Provenance: &data.SelectorProvenance{DataRaw: &data.SelectorDataRaw{ID: pointer.FromString(data.NewID())}}}, errorsTest.WithPointerSource(structureValidator.ErrorValueExists(), "/provenance")),
+				Entry("provenance with origin", &data.Selector{Origin: &data.SelectorOrigin{ID: pointer.FromString(data.NewID())}, Provenance: &data.SelectorProvenance{DataRaw: &data.SelectorDataRaw{ID: pointer.FromString(data.NewID())}}}, errorsTest.WithPointerSource(structureValidator.ErrorValueExists(), "/provenance")),
+				Entry("provenance with time", &data.Selector{Time: pointer.FromTime(time.Now()), Provenance: &data.SelectorProvenance{DataRaw: &data.SelectorDataRaw{ID: pointer.FromString(data.NewID())}}}, errorsTest.WithPointerSource(structureValidator.ErrorValueExists(), "/time")),
+				Entry("nothing", &data.Selector{}, errorsTest.WithPointerSource(structureValidator.ErrorValuesNotExistForOne("id", "deduplicator", "origin", "provenance"), "")),
+				Entry("id with revision", &data.Selector{ID: pointer.FromString(data.NewID()), Revision: pointer.FromInt(0)}),
 				Entry("id with origin", &data.Selector{ID: pointer.FromString(data.NewID()), Origin: &data.SelectorOrigin{ID: pointer.FromString(data.NewID())}}, errorsTest.WithPointerSource(structureValidator.ErrorValueExists(), "/origin")),
-				Entry("origin with version", &data.Selector{Origin: &data.SelectorOrigin{ID: pointer.FromString(data.NewID())}, Version: pointer.FromInt(2)}),
 				Entry("id with deduplicator", &data.Selector{ID: pointer.FromString(data.NewID()), Deduplicator: &data.SelectorDeduplicator{Hash: pointer.FromString(data.NewID())}}, errorsTest.WithPointerSource(structureValidator.ErrorValueExists(), "/deduplicator")),
-				Entry("id with negative version", &data.Selector{ID: pointer.FromString(data.NewID()), Version: pointer.FromInt(-1)}, errorsTest.WithPointerSource(structureValidator.ErrorValueNotGreaterThanOrEqualTo(-1, 0), "/version")),
-				Entry("version without id or origin", &data.Selector{DataRaw: &data.SelectorDataRaw{ID: pointer.FromString(data.NewID())}, Version: pointer.FromInt(1)}, errorsTest.WithPointerSource(structureValidator.ErrorValueExists(), "/version")),
+				Entry("id with negative revision", &data.Selector{ID: pointer.FromString(data.NewID()), Revision: pointer.FromInt(-1)}, errorsTest.WithPointerSource(structureValidator.ErrorValueNotGreaterThanOrEqualTo(-1, 0), "/revision")),
+				Entry("origin with revision", &data.Selector{Origin: &data.SelectorOrigin{ID: pointer.FromString(data.NewID())}, Revision: pointer.FromInt(2)}),
+				Entry("deduplicator with revision", &data.Selector{Deduplicator: &data.SelectorDeduplicator{Hash: pointer.FromString(data.NewID())}, Revision: pointer.FromInt(2)}),
+				Entry("provenance with revision", &data.Selector{Provenance: &data.SelectorProvenance{DataRaw: &data.SelectorDataRaw{ID: pointer.FromString(data.NewID())}}, Revision: pointer.FromInt(1)}),
+				Entry("origin with negative revision", &data.Selector{Origin: &data.SelectorOrigin{ID: pointer.FromString(data.NewID())}, Revision: pointer.FromInt(-1)}, errorsTest.WithPointerSource(structureValidator.ErrorValueNotGreaterThanOrEqualTo(-1, 0), "/revision")),
+				Entry("revision only", &data.Selector{Revision: pointer.FromInt(1)}, errorsTest.WithPointerSource(structureValidator.ErrorValuesNotExistForOne("id", "deduplicator", "origin", "provenance"), "")),
 			)
 		})
 
 		Context("Parse", func() {
-			It("does not parse a data raw selector from a request", func() {
-				object := map[string]any{"dataRaw": map[string]any{"id": data.NewID()}}
+			It("parses the revision", func() {
+				id := data.NewID()
+				object := map[string]any{"id": id, "revision": 3}
+				parser := structureParser.NewObject(logTest.NewLogger(), &object)
+				Expect(data.ParseSelector(parser)).To(Equal(&data.Selector{ID: pointer.FromString(id), Revision: pointer.FromInt(3)}))
+				Expect(parser.NotParsed()).To(BeEmpty())
+			})
+
+			It("does not parse a provenance selector from a request", func() {
+				object := map[string]any{"provenance": map[string]any{"dataRaw": map[string]any{"id": data.NewID()}}}
 				parser := structureParser.NewObject(logTest.NewLogger(), &object)
 				selector := data.ParseSelector(parser)
 				Expect(selector).ToNot(BeNil())
-				Expect(selector.DataRaw).To(BeNil())
-				Expect(parser.NotParsed()).To(HaveKey("dataRaw"))
+				Expect(selector.Provenance).To(BeNil())
+				Expect(parser.NotParsed()).To(HaveKey("provenance"))
 			})
 		})
 
@@ -219,9 +233,9 @@ var _ = Describe("Data", func() {
 				Entry("other selector origin is nil", &data.Selector{Origin: &data.SelectorOrigin{ID: originID}}, &data.Selector{}, false),
 				Entry("other selector origin id mismatch", &data.Selector{Origin: &data.SelectorOrigin{ID: originID}}, &data.Selector{Origin: &data.SelectorOrigin{ID: pointer.FromString("mismatch")}}, false),
 				Entry("other selector origin match", &data.Selector{Origin: &data.SelectorOrigin{ID: originID}}, &data.Selector{Origin: &data.SelectorOrigin{ID: originID}}, true),
-				Entry("other selector data raw is nil", &data.Selector{DataRaw: &data.SelectorDataRaw{ID: dataRawID}}, &data.Selector{}, false),
-				Entry("other selector data raw id mismatch", &data.Selector{DataRaw: &data.SelectorDataRaw{ID: dataRawID}}, &data.Selector{DataRaw: &data.SelectorDataRaw{ID: pointer.FromString("mismatch")}}, false),
-				Entry("other selector data raw match", &data.Selector{DataRaw: &data.SelectorDataRaw{ID: dataRawID}}, &data.Selector{DataRaw: &data.SelectorDataRaw{ID: dataRawID}}, true),
+				Entry("other selector provenance is nil", &data.Selector{Provenance: &data.SelectorProvenance{DataRaw: &data.SelectorDataRaw{ID: dataRawID}}}, &data.Selector{}, false),
+				Entry("other selector provenance data raw id mismatch", &data.Selector{Provenance: &data.SelectorProvenance{DataRaw: &data.SelectorDataRaw{ID: dataRawID}}}, &data.Selector{Provenance: &data.SelectorProvenance{DataRaw: &data.SelectorDataRaw{ID: pointer.FromString("mismatch")}}}, false),
+				Entry("other selector provenance match", &data.Selector{Provenance: &data.SelectorProvenance{DataRaw: &data.SelectorDataRaw{ID: dataRawID}}}, &data.Selector{Provenance: &data.SelectorProvenance{DataRaw: &data.SelectorDataRaw{ID: dataRawID}}}, true),
 			)
 		})
 
@@ -254,7 +268,7 @@ var _ = Describe("Data", func() {
 				Entry("selector origin time same", &data.Selector{Origin: &data.SelectorOrigin{Time: tmString}}, &data.Selector{Origin: &data.SelectorOrigin{Time: tmString}}, false),
 				Entry("selector origin time same in different time zone", &data.Selector{Origin: &data.SelectorOrigin{Time: tmString}}, &data.Selector{Origin: &data.SelectorOrigin{Time: pointer.FromString(now.In(time.FixedZone("Etc/GMT-1", int(-time.Hour.Seconds()))).Format(time.RFC3339Nano))}}, false),
 				Entry("selector origin time later", &data.Selector{Origin: &data.SelectorOrigin{Time: tmString}}, &data.Selector{Origin: &data.SelectorOrigin{Time: pointer.FromString(now.Add(-time.Hour).Format(time.RFC3339Nano))}}, true),
-				Entry("selector data raw is never newer", &data.Selector{DataRaw: &data.SelectorDataRaw{ID: id}}, &data.Selector{DataRaw: &data.SelectorDataRaw{ID: id}}, false),
+				Entry("selector provenance is never newer", &data.Selector{Provenance: &data.SelectorProvenance{DataRaw: &data.SelectorDataRaw{ID: id}}}, &data.Selector{Provenance: &data.SelectorProvenance{DataRaw: &data.SelectorDataRaw{ID: id}}}, false),
 			)
 		})
 	})

@@ -3,6 +3,8 @@ package service
 import (
 	"context"
 
+	"github.com/tidepool-org/platform/sort"
+
 	"github.com/tidepool-org/platform/data"
 	dataDeduplicator "github.com/tidepool-org/platform/data/deduplicator"
 	dataStore "github.com/tidepool-org/platform/data/store"
@@ -10,6 +12,7 @@ import (
 	"github.com/tidepool-org/platform/log"
 	"github.com/tidepool-org/platform/page"
 	"github.com/tidepool-org/platform/request"
+	storeStructured "github.com/tidepool-org/platform/store/structured"
 	"github.com/tidepool-org/platform/summary/types"
 )
 
@@ -70,14 +73,14 @@ func (c *Client) GetDataSet(ctx context.Context, id string) (*data.DataSet, erro
 	return repository.GetDataSet(ctx, id)
 }
 
-func (c *Client) GetFirstDataSetDatum(ctx context.Context, dataSet *data.DataSet, filter *data.DatumFilter, sort *data.DatumSort) (data.Datum, error) {
+func (c *Client) GetFirstDataSetDatum(ctx context.Context, dataSet *data.DataSet, filter *data.DataFilter, sorts *sort.Sorts) (data.Datum, error) {
 	repository := c.dataStore.NewDataRepository()
-	return repository.GetFirstDataSetDatum(ctx, dataSet, filter, sort)
+	return repository.GetFirstDataSetDatum(ctx, dataSet, filter, sorts)
 }
 
-func (c *Client) UpdateDataSet(ctx context.Context, id string, update *data.DataSetUpdate) (*data.DataSet, error) {
+func (c *Client) UpdateDataSet(ctx context.Context, id string, condition *request.Condition, update *data.DataSetUpdate) (*data.DataSet, error) {
 	repository := c.dataStore.NewDataRepository()
-	return repository.UpdateDataSet(ctx, id, update)
+	return repository.UpdateDataSet(ctx, id, storeStructured.MapCondition(condition), update)
 }
 
 // DeleteDataSet deletes the data set the way the data sets delete endpoint does: through its

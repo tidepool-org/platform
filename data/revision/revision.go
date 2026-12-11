@@ -11,6 +11,7 @@ import (
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 
+	"github.com/tidepool-org/platform/data"
 	"github.com/tidepool-org/platform/data/types"
 	"github.com/tidepool-org/platform/errors"
 	storeStructuredMongo "github.com/tidepool-org/platform/store/structured/mongo"
@@ -91,7 +92,7 @@ func Project(document map[string]any) map[string]any {
 // plain maps and slices, integers are int64, and times are UTC time.Time, so that two documents that decode
 // differently but mean the same compare as equal, and a merge patch can express every stored value.
 func Canonicalize(document map[string]any) map[string]any {
-	return canonicalValue(document).(map[string]any)
+	return canonicalMap(document)
 }
 
 func canonicalValue(value any) any {
@@ -138,6 +139,10 @@ func canonicalValue(value any) any {
 		return typed.Time().UTC()
 	case time.Time:
 		return typed.UTC()
+	case primitive.Binary:
+		return primitive.Binary{Subtype: typed.Subtype, Data: slices.Clone(typed.Data)}
+	case []byte:
+		return slices.Clone(typed)
 	default:
 		return value
 	}
@@ -248,34 +253,25 @@ func changedKeys(patch map[string]any) (set []string, unset []string) {
 	return set, unset
 }
 
-// NewUpdate returns the Mongo update that applies a patch to a stored document: $set with the whole value of every
-// top-level key the patch sets, read from result, the document after the patch, and $unset with the keys it
-// removes. Either operator is left out when it has no keys.
-func NewUpdate(patch map[string]any, result map[string]any) (bson.M, error) {
+// NewUpdate returns the update that applies a patch to a stored document: it sets the whole value of every top-level
+// key the patch sets, read from result, the document after the patch, and unsets the keys it removes.
+func NewUpdate(patch map[string]any, result map[string]any) (*data.DatumUpdate, error) {
 	setKeys, unsetKeys := changedKeys(patch)
 	for _, key := range append(slices.Clone(setKeys), unsetKeys...) {
 		if isServerOwnedKey(key) {
 			return nil, errors.Newf("key %q is server owned", key)
 		}
 	}
-	update := bson.M{}
-	if len(setKeys) > 0 {
-		set := bson.M{}
-		for _, key := range setKeys {
-			value, exists := result[key]
-			if !exists {
-				return nil, errors.Newf("key %q is missing from result", key)
-			}
-			set[key] = value
+	update := &data.DatumUpdate{Set: map[string]any{}, Unset: map[string]any{}}
+	for _, key := range setKeys {
+		value, exists := result[key]
+		if !exists {
+			return nil, errors.Newf("key %q is missing from result", key)
 		}
-		update["$set"] = set
+		update.Set[key] = value
 	}
-	if len(unsetKeys) > 0 {
-		unset := bson.M{}
-		for _, key := range unsetKeys {
-			unset[key] = 1
-		}
-		update["$unset"] = unset
+	for _, key := range unsetKeys {
+		update.Unset[key] = 1
 	}
 	return update, nil
 }
@@ -294,6 +290,10 @@ func deepCopy(value any) any {
 			result[index] = deepCopy(element)
 		}
 		return result
+	case primitive.Binary:
+		return primitive.Binary{Subtype: typed.Subtype, Data: slices.Clone(typed.Data)}
+	case []byte:
+		return slices.Clone(typed)
 	default:
 		return value
 	}

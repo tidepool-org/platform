@@ -4,7 +4,8 @@ import (
 	"context"
 	"time"
 
-	"go.mongodb.org/mongo-driver/bson"
+	"github.com/tidepool-org/platform/sort"
+
 	"go.mongodb.org/mongo-driver/mongo"
 
 	"github.com/tidepool-org/platform/alerts"
@@ -14,6 +15,7 @@ import (
 	"github.com/tidepool-org/platform/data"
 	"github.com/tidepool-org/platform/errors"
 	"github.com/tidepool-org/platform/page"
+	storeStructured "github.com/tidepool-org/platform/store/structured"
 	storeStructuredMongo "github.com/tidepool-org/platform/store/structured/mongo"
 	"github.com/tidepool-org/platform/structure"
 )
@@ -37,7 +39,7 @@ type DataSetRepository interface {
 
 	GetDataSetsForUserByID(ctx context.Context, userID string, filter *Filter, pagination *page.Pagination) ([]*data.DataSet, error)
 	CreateDataSet(ctx context.Context, dataSet *data.DataSet) error
-	UpdateDataSet(ctx context.Context, id string, update *data.DataSetUpdate) (*data.DataSet, error)
+	UpdateDataSet(ctx context.Context, id string, condition *storeStructured.Condition, update *data.DataSetUpdate) (*data.DataSet, error)
 	DeleteDataSet(ctx context.Context, dataSet *data.DataSet) error
 	DestroyDataForUserByID(ctx context.Context, userID string) error
 
@@ -61,17 +63,17 @@ type DatumRepository interface {
 	DestroyDeletedDataSetData(ctx context.Context, dataSet *data.DataSet, selectors *data.Selectors) error
 	DestroyDataSetData(ctx context.Context, dataSet *data.DataSet, selectors *data.Selectors) error
 
-	// GetFirstDataSetDatum returns the first active datum of the data set the filter selects, in the order of the sort,
-	// or nil if there is none.
-	GetFirstDataSetDatum(ctx context.Context, dataSet *data.DataSet, filter *data.DatumFilter, sort *data.DatumSort) (data.Datum, error)
+	// GetFirstDataSetDatum returns the first active datum of the data set the filter selects, in the order of the
+	// sorts, or nil if there is none.
+	GetFirstDataSetDatum(ctx context.Context, dataSet *data.DataSet, filter *data.DataFilter, sorts *sort.Sorts) (data.Datum, error)
 
-	// GetDataSetDocuments returns the stored documents of the data set the selectors match, not deleted, as decoded
-	// maps. A data raw selector matches everything the raw data record created or changed.
-	GetDataSetDocuments(ctx context.Context, dataSet *data.DataSet, selectors *data.Selectors) ([]map[string]any, error)
-	// UpdateDataSetDatum applies the update to the one datum of the data set the selector matches, an origin selector
-	// with the version the datum was read at, bumping its version and modified time, or returns
+	// GetDataSetDataDocuments returns the stored documents of the data of the data set the selectors match, not
+	// deleted, as decoded maps. A provenance selector matches everything the raw data record created or changed.
+	GetDataSetDataDocuments(ctx context.Context, dataSet *data.DataSet, selectors *data.Selectors) ([]map[string]any, error)
+	// UpdateDataSetDatum sets and unsets the fields of the one datum of the data set, not deleted, the origin selector
+	// matches, at the selector revision if any, bumping its revision and modified time, or returns
 	// ErrorDatumUpdateConflict when none matches.
-	UpdateDataSetDatum(ctx context.Context, dataSet *data.DataSet, selectors *data.Selectors, update bson.M) error
+	UpdateDataSetDatum(ctx context.Context, dataSet *data.DataSet, selector *data.Selector, update *data.DatumUpdate) error
 
 	ArchiveDeviceDataUsingHashesFromDataSet(ctx context.Context, dataSet *data.DataSet) error
 	UnarchiveDeviceDataUsingHashesFromDataSet(ctx context.Context, dataSet *data.DataSet) error
@@ -95,7 +97,7 @@ type DataRepository interface {
 
 const ErrorCodeDatumUpdateConflict = "datum-update-conflict"
 
-// ErrorDatumUpdateConflict is returned when the datum an update was built from is no longer stored at that version.
+// ErrorDatumUpdateConflict is returned when the datum an update was built from is no longer stored at that revision.
 func ErrorDatumUpdateConflict() error {
 	return errors.Prepared(ErrorCodeDatumUpdateConflict, "datum update conflict", "datum update conflict")
 }

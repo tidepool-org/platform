@@ -8,6 +8,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
+	"go.mongodb.org/mongo-driver/bson/primitive"
+
 	dataTest "github.com/tidepool-org/platform/data/test"
 	"github.com/tidepool-org/platform/data/types"
 	dataTypesBasalScheduled "github.com/tidepool-org/platform/data/types/basal/scheduled"
@@ -111,7 +113,7 @@ var _ = Describe("Revision internals", func() {
 		It("name every server-set key by its BSON name", func() {
 			Expect(serverOwnedKeys).To(ConsistOf(
 				"_id", "_userId", "_active", "_version", "_deduplicator",
-				"provenance", "revisions", "id", "uploadId", "guid",
+				"provenance", "revision", "revisions", "id", "uploadId", "guid",
 				"createdTime", "createdUserId", "modifiedTime", "modifiedUserId",
 				"deletedTime", "deletedUserId", "archivedTime", "archivedDatasetId",
 			))
@@ -193,6 +195,14 @@ var _ = Describe("Revision internals", func() {
 			result["f"].(map[string]any)["g"] = "mutated"
 			Expect(target).To(Equal(mapFromJSON(`{"a":{"b":"c"},"d":["e"]}`)))
 			Expect(patch).To(Equal(mapFromJSON(`{"a":{"b":"x"},"d":["y"],"f":{"g":"h"}}`)))
+		})
+
+		It("does not share binary data with the patch", func() {
+			patch := map[string]any{"a": primitive.Binary{Subtype: 0, Data: []byte{1, 2}}, "b": []byte{3, 4}}
+			result := Apply(map[string]any{}, patch)
+			result["a"].(primitive.Binary).Data[0] = 9
+			result["b"].([]byte)[0] = 9
+			Expect(patch).To(Equal(map[string]any{"a": primitive.Binary{Subtype: 0, Data: []byte{1, 2}}, "b": []byte{3, 4}}))
 		})
 	})
 

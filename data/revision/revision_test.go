@@ -171,6 +171,14 @@ var _ = Describe("Revision", func() {
 			result["a"].(map[string]any)["b"].([]any)[0] = "changed"
 			Expect(document).To(Equal(map[string]any{"a": map[string]any{"b": []any{"c"}}}))
 		})
+
+		It("returns a deep copy of binary data", func() {
+			document := map[string]any{"a": primitive.Binary{Subtype: 0, Data: []byte{1, 2}}, "b": []byte{3, 4}}
+			result := revision.Canonicalize(document)
+			result["a"].(primitive.Binary).Data[0] = 9
+			result["b"].([]byte)[0] = 9
+			Expect(document).To(Equal(map[string]any{"a": primitive.Binary{Subtype: 0, Data: []byte{1, 2}}, "b": []byte{3, 4}}))
+		})
 	})
 
 	Context("Diff and CreatePatch", func() {
@@ -365,17 +373,15 @@ var _ = Describe("Revision", func() {
 			update, err := revision.NewUpdate(patch, incoming)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(patch["origin"]).To(Equal(map[string]any{"id": "new"}), "the patch carries only the changed member")
-			Expect(update).To(Equal(bson.M{
-				"$set":   bson.M{"rate": 2.0, "origin": incoming["origin"]},
-				"$unset": bson.M{"scheduleName": 1},
-			}), "the update sets the whole top-level value")
-			Expect(update["$set"].(bson.M)["origin"]).To(HaveLen(len(stored["origin"].(map[string]any))))
+			Expect(update.Set).To(Equal(map[string]any{"rate": 2.0, "origin": incoming["origin"]}), "the update sets the whole top-level value")
+			Expect(update.Unset).To(Equal(map[string]any{"scheduleName": 1}))
+			Expect(update.Set["origin"]).To(HaveLen(len(stored["origin"].(map[string]any))))
 		})
 
 		It("returns an empty update for an empty patch", func() {
 			update, err := revision.NewUpdate(map[string]any{}, map[string]any{})
 			Expect(err).ToNot(HaveOccurred())
-			Expect(update).To(BeEmpty())
+			Expect(update.IsEmpty()).To(BeTrue())
 		})
 
 		It("refuses to set a server-owned key", func() {
@@ -484,7 +490,7 @@ var _ = Describe("Revision", func() {
 		It("stores the datum provenance under the BSON name the deduplicator queries", func() {
 			datum := dataTypesWater.New()
 			datum.Base = *dataTypesTest.RandomBase()
-			datum.Revisions = &[]data.Revision{{Provenance: dataTest.RandomProvenance(), Time: randomTime()}}
+			datum.Revisions = &data.Revisions{{Provenance: dataTest.RandomProvenance(), Time: randomTime()}}
 			bytes, err := bson.Marshal(datum)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(bson.Raw(bytes).Lookup("revisions", "0", "provenance", "dataRaw", "id").StringValue()).To(Equal((*datum.Revisions)[0].Provenance.DataRaw.ID))

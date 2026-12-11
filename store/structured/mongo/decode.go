@@ -14,15 +14,13 @@ import (
 // plainRegistry decodes every embedded document as map[string]any, every array as []any and every datetime as
 // time.Time wherever the Go type leaves the BSON type open, so a decoded document has one plain shape at every
 // depth and marshals to JSON as a client sees it.
-var plainRegistry = newPlainRegistry()
-
-func newPlainRegistry() *bsoncodec.Registry {
+var plainRegistry = func() *bsoncodec.Registry {
 	registry := bson.NewRegistry()
 	registry.RegisterTypeMapEntry(bson.TypeEmbeddedDocument, reflect.TypeOf(map[string]any{}))
 	registry.RegisterTypeMapEntry(bson.TypeArray, reflect.TypeOf([]any{}))
 	registry.RegisterTypeMapEntry(bson.TypeDateTime, reflect.TypeOf(time.Time{}))
 	return registry
-}
+}()
 
 // DecodeDocument returns a BSON document as a map of plain values: nested documents as map[string]any, arrays as
 // []any and datetimes as time.Time at every depth.

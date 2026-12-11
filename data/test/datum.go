@@ -80,12 +80,12 @@ type Datum struct {
 	SetProvenanceInputs                  []*data.Provenance
 	GetUploadIDInvocations               int
 	GetUploadIDOutputs                   []*string
-	RevisionsValue                       *[]data.Revision
+	RevisionValue                        int
+	GetRevisionInvocations               int
+	SetRevisionInvocations               int
+	RevisionsValue                       *data.Revisions
 	GetRevisionsInvocations              int
 	SetRevisionsInvocations              int
-	VersionInternalValue                 int
-	GetVersionInternalInvocations        int
-	SetVersionInternalInvocations        int
 }
 
 func NewDatum() *Datum {
@@ -318,28 +318,28 @@ func (d *Datum) GetUploadID() *string {
 	return output
 }
 
-func (d *Datum) GetRevisions() *[]data.Revision {
+func (d *Datum) GetRevision() int {
+	d.GetRevisionInvocations++
+
+	return d.RevisionValue
+}
+
+func (d *Datum) SetRevision(revision int) {
+	d.SetRevisionInvocations++
+
+	d.RevisionValue = revision
+}
+
+func (d *Datum) GetRevisions() *data.Revisions {
 	d.GetRevisionsInvocations++
 
 	return d.RevisionsValue
 }
 
-func (d *Datum) SetRevisions(revisions *[]data.Revision) {
+func (d *Datum) SetRevisions(revisions *data.Revisions) {
 	d.SetRevisionsInvocations++
 
 	d.RevisionsValue = revisions
-}
-
-func (d *Datum) GetVersionInternal() int {
-	d.GetVersionInternalInvocations++
-
-	return d.VersionInternalValue
-}
-
-func (d *Datum) SetVersionInternal(versionInternal int) {
-	d.SetVersionInternalInvocations++
-
-	d.VersionInternalValue = versionInternal
 }
 
 func RandomProvenance() *data.Provenance {
@@ -426,10 +426,10 @@ func RandomRevision() *data.Revision {
 	}
 }
 
-func RandomRevisions() *[]data.Revision {
-	revisions := []data.Revision{}
+func RandomRevisions() *data.Revisions {
+	revisions := data.Revisions{}
 	for range test.RandomIntFromRange(1, 3) {
-		revisions = append(revisions, *RandomRevision())
+		revisions = append(revisions, RandomRevision())
 	}
 	revisions[0].Undo = nil
 	return &revisions
@@ -446,13 +446,13 @@ func CloneRevision(datum *data.Revision) *data.Revision {
 	}
 }
 
-func CloneRevisions(datum *[]data.Revision) *[]data.Revision {
+func CloneRevisions(datum *data.Revisions) *data.Revisions {
 	if datum == nil {
 		return nil
 	}
-	clone := []data.Revision{}
+	clone := data.Revisions{}
 	for _, revision := range *datum {
-		clone = append(clone, *CloneRevision(&revision))
+		clone = append(clone, CloneRevision(revision))
 	}
 	return &clone
 }
@@ -472,13 +472,13 @@ func NewObjectFromRevision(datum *data.Revision, objectFormat test.ObjectFormat)
 	return object
 }
 
-func NewArrayFromRevisions(datum *[]data.Revision, objectFormat test.ObjectFormat) []any {
+func NewArrayFromRevisions(datum *data.Revisions, objectFormat test.ObjectFormat) []any {
 	if datum == nil {
 		return nil
 	}
 	array := []any{}
 	for _, revision := range *datum {
-		array = append(array, NewObjectFromRevision(&revision, objectFormat))
+		array = append(array, NewObjectFromRevision(revision, objectFormat))
 	}
 	return array
 }

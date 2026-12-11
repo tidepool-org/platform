@@ -41,6 +41,8 @@ func RandomBase() *types.Base {
 	datum.Notes = pointer.FromStringArray([]string{NewNote(1, 20), NewNote(1, 20)})
 	datum.Origin = originTest.RandomOrigin()
 	datum.Payload = metadataTest.RandomMetadata()
+	datum.Revision = test.RandomIntFromRange(1, 10)
+	datum.Revisions = dataTest.RandomRevisions()
 	datum.Source = pointer.FromString("carelink")
 	datum.Tags = pointer.FromStringArray([]string{NewTag(1, 10)})
 	datum.Time = pointer.FromTime(test.RandomTime())
@@ -103,6 +105,7 @@ func CloneBase(datum *types.Base) *types.Base {
 	clone.Notes = pointer.CloneStringArray(datum.Notes)
 	clone.Origin = originTest.CloneOrigin(datum.Origin)
 	clone.Payload = metadataTest.CloneMetadata(datum.Payload)
+	clone.Revision = datum.Revision
 	clone.Revisions = dataTest.CloneRevisions(datum.Revisions)
 	clone.Source = pointer.CloneString(datum.Source)
 	clone.Tags = pointer.CloneStringArray(datum.Tags)
@@ -190,6 +193,9 @@ func NewObjectFromBase(datum *types.Base, objectFormat test.ObjectFormat) map[st
 	}
 	if datum.Payload != nil {
 		object["payload"] = metadataTest.NewObjectFromMetadata(datum.Payload, objectFormat)
+	}
+	if datum.Revision != 0 {
+		object["revision"] = test.NewObjectFromInt(datum.Revision, objectFormat)
 	}
 	if datum.Revisions != nil {
 		object["revisions"] = dataTest.NewArrayFromRevisions(datum.Revisions, objectFormat)

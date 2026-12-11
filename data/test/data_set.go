@@ -166,9 +166,6 @@ func CloneDataSetUpdate(datum *data.DataSetUpdate) *data.DataSetUpdate {
 	clone.TimeZoneName = pointer.CloneString(datum.TimeZoneName)
 	clone.TimeZoneOffset = pointer.CloneInt(datum.TimeZoneOffset)
 	clone.Metadata = metadataTest.CloneMetadataMapPointer(datum.Metadata)
-	if datum.Condition != nil {
-		clone.Condition = data.NewDataSetConditionWithRevision(pointer.CloneInt(datum.Condition.Revision))
-	}
 	return clone
 }
 

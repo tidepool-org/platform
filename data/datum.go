@@ -4,6 +4,8 @@ import (
 	"context"
 	"time"
 
+	"github.com/tidepool-org/platform/sort"
+
 	"github.com/tidepool-org/platform/metadata"
 	"github.com/tidepool-org/platform/origin"
 	"github.com/tidepool-org/platform/structure"
@@ -45,10 +47,10 @@ type Datum interface {
 	SetDeduplicatorDescriptor(deduplicatorDescriptor *DeduplicatorDescriptor)
 	GetProvenance() *Provenance
 	SetProvenance(provenance *Provenance)
-	GetRevisions() *[]Revision
-	SetRevisions(revisions *[]Revision)
-	GetVersionInternal() int
-	SetVersionInternal(versionInternal int)
+	GetRevision() int
+	SetRevision(revision int)
+	GetRevisions() *Revisions
+	SetRevisions(revisions *Revisions)
 }
 
 func DatumAsPointer(datum Datum) *Datum {
@@ -97,41 +99,18 @@ func (d Data) Filter(predicate func(Datum) bool) Data {
 	return filtered
 }
 
-const (
-	DatumSortFieldTime = "time"
+// DataSortFieldTime sorts data by time.
+const DataSortFieldTime = "time"
 
-	DatumSortDirectionAscending  = "ascending"
-	DatumSortDirectionDescending = "descending"
-)
-
-func DatumSortFields() []string {
-	return []string{DatumSortFieldTime}
-}
-
-func DatumSortDirections() []string {
-	return []string{DatumSortDirectionAscending, DatumSortDirectionDescending}
-}
-
-// DatumSort orders data by the field in the direction.
-type DatumSort struct {
-	Field     *string
-	Direction *string
-}
-
-func (d *DatumSort) Validate(validator structure.Validator) {
-	validator.String("field", d.Field).Exists().OneOf(DatumSortFields()...)
-	validator.String("direction", d.Direction).Exists().OneOf(DatumSortDirections()...)
-}
-
-// DatumFilter selects data of the type, of the subtype if any, and with a time within the time range if any, from and
+// DataFilter selects data of the type, of the subtype if any, and with a time within the time range if any, from and
 // to inclusive.
-type DatumFilter struct {
-	Type    *string
-	SubType *string
-	Time    *times.TimeRange
+type DataFilter struct {
+	Type    *string          `json:"type,omitempty"`
+	SubType *string          `json:"subType,omitempty"`
+	Time    *times.TimeRange `json:"time,omitempty"`
 }
 
-func (d *DatumFilter) Validate(validator structure.Validator) {
+func (d *DataFilter) Validate(validator structure.Validator) {
 	validator.String("type", d.Type).Exists().NotEmpty()
 	validator.String("subType", d.SubType).NotEmpty()
 	if d.Time != nil {
@@ -139,10 +118,10 @@ func (d *DatumFilter) Validate(validator structure.Validator) {
 	}
 }
 
-type DatumAccessor interface {
-	// GetFirstDataSetDatum returns the first active datum of the data set the filter selects, in the order of the sort,
-	// or nil if there is none.
-	GetFirstDataSetDatum(ctx context.Context, dataSet *DataSet, filter *DatumFilter, sort *DatumSort) (Datum, error)
+type DataAccessor interface {
+	// GetFirstDataSetDatum returns the first active datum of the data set the filter selects, in the order of the
+	// sorts, or nil if there is none.
+	GetFirstDataSetDatum(ctx context.Context, dataSet *DataSet, filter *DataFilter, sorts *sort.Sorts) (Datum, error)
 }
 
 // Provenance of a document.
@@ -193,6 +172,18 @@ type Revision struct {
 	Provenance *Provenance    `json:"-" bson:"provenance,omitempty"`
 	Time       time.Time      `json:"time" bson:"time"`
 	Undo       map[string]any `json:"undo,omitempty" bson:"undo,omitempty"`
+}
+
+type Revisions []*Revision
+
+// DatumUpdate sets and unsets the fields of a datum.
+type DatumUpdate struct {
+	Set   map[string]any `json:"set,omitempty"`
+	Unset map[string]any `json:"unset,omitempty"`
+}
+
+func (d *DatumUpdate) IsEmpty() bool {
+	return len(d.Set) == 0 && len(d.Unset) == 0
 }
 
 type DataRawReference struct {

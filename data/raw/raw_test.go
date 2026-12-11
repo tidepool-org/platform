@@ -60,27 +60,12 @@ var _ = Describe("Raw", func() {
 		Expect(dataRaw.MetadataKeyMaximumSequenceNumber).To(Equal("maximumSequenceNumber"))
 	})
 
-	It("SortCreatedTime is expected", func() {
-		Expect(dataRaw.SortCreatedTime).To(Equal("createdTime"))
+	It("SortFieldCreatedTime is expected", func() {
+		Expect(dataRaw.SortFieldCreatedTime).To(Equal("createdTime"))
 	})
 
-	It("SortSequence is expected", func() {
-		Expect(dataRaw.SortSequence).To(Equal("sequence"))
-	})
-
-	Context("ListOption", func() {
-		It("sorts by created time by default", func() {
-			Expect(dataRaw.ListOptions(nil).Sort()).To(Equal(dataRaw.SortCreatedTime))
-		})
-
-		It("sorts as WithSort says", func() {
-			Expect(dataRaw.ListOptions([]dataRaw.ListOption{dataRaw.WithSort(dataRaw.SortSequence)}).Sort()).To(Equal(dataRaw.SortSequence))
-		})
-
-		It("sorts as the last option that says so", func() {
-			options := []dataRaw.ListOption{dataRaw.WithSort(dataRaw.SortSequence), {}, dataRaw.WithSort(dataRaw.SortCreatedTime), {}}
-			Expect(dataRaw.ListOptions(options).Sort()).To(Equal(dataRaw.SortCreatedTime))
-		})
+	It("SortFieldSequence is expected", func() {
+		Expect(dataRaw.SortFieldSequence).To(Equal("sequence"))
 	})
 
 	Context("Filter", func() {

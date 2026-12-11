@@ -4,6 +4,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
+	"github.com/tidepool-org/platform/sort"
+
 	"context"
 
 	"go.uber.org/mock/gomock"
@@ -15,7 +17,9 @@ import (
 	dataStoreTest "github.com/tidepool-org/platform/data/store/test"
 	dataTest "github.com/tidepool-org/platform/data/test"
 	errorsTest "github.com/tidepool-org/platform/errors/test"
+	"github.com/tidepool-org/platform/pointer"
 	"github.com/tidepool-org/platform/request"
+	storeStructured "github.com/tidepool-org/platform/store/structured"
 )
 
 // dataStoreStub hands out one repository double so a test can inspect every call the client made.
@@ -78,6 +82,36 @@ var _ = Describe("Client", func() {
 			var err error
 			clnt, err = dataServiceService.NewClient(str, deduplicatorFctry)
 			Expect(err).ToNot(HaveOccurred())
+		})
+
+		Context("UpdateDataSet", func() {
+			It("passes the condition revision and the update to the repository", func() {
+				dataSet := dataTest.RandomDataSet()
+				update := &data.DataSetUpdate{State: pointer.FromString("closed")}
+				dataRepository.UpdateDataSetOutputs = []dataStoreTest.UpdateDataSetOutput{{DataSet: dataSet}}
+				Expect(clnt.UpdateDataSet(ctx, *dataSet.ID, request.NewConditionWithRevision(pointer.FromInt(3)), update)).To(Equal(dataSet))
+				Expect(dataRepository.UpdateDataSetInputs).To(Equal([]dataStoreTest.UpdateDataSetInput{{Context: ctx, ID: *dataSet.ID, Condition: storeStructured.NewConditionWithRevision(pointer.FromInt(3)), Update: update}}))
+			})
+
+			It("passes no condition when there is none", func() {
+				dataSet := dataTest.RandomDataSet()
+				update := &data.DataSetUpdate{State: pointer.FromString("closed")}
+				dataRepository.UpdateDataSetOutputs = []dataStoreTest.UpdateDataSetOutput{{DataSet: dataSet}}
+				Expect(clnt.UpdateDataSet(ctx, *dataSet.ID, nil, update)).To(Equal(dataSet))
+				Expect(dataRepository.UpdateDataSetInputs[0].Condition).To(BeNil())
+			})
+		})
+
+		Context("GetFirstDataSetDatum", func() {
+			It("passes the filter and sorts to the repository", func() {
+				dataSet := dataTest.RandomDataSet()
+				filter := &data.DataFilter{Type: pointer.FromString("pumpSettings")}
+				sorts := &sort.Sorts{sort.NewSort(data.DataSortFieldTime, sort.DirectionDescending)}
+				datum := dataTest.NewDatum()
+				dataRepository.GetFirstDataSetDatumOutputs = []dataStoreTest.GetFirstDataSetDatumOutput{{Datum: datum}}
+				Expect(clnt.GetFirstDataSetDatum(ctx, dataSet, filter, sorts)).To(Equal(datum))
+				Expect(dataRepository.GetFirstDataSetDatumInputs).To(Equal([]dataStoreTest.GetFirstDataSetDatumInput{{Context: ctx, DataSet: dataSet, Filter: filter, Sorts: sorts}}))
+			})
 		})
 
 		Context("DeleteDataSet", func() {

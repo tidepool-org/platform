@@ -8,6 +8,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/tidepool-org/platform/sort"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	. "github.com/onsi/gomega/gstruct"
@@ -133,19 +135,19 @@ var _ = Describe("Mongo", func() {
 
 				Context("List", func() {
 					It("returns an error when the context is missing", func() {
-						result, err := store.List(context.Context(nil), userID, nil, nil)
+						result, err := store.List(context.Context(nil), userID, nil, nil, nil)
 						errorsTest.ExpectEqual(err, errors.New("context is missing"))
 						Expect(result).To(BeNil())
 					})
 
 					It("returns an error when the user id is missing", func() {
-						result, err := store.List(ctx, "", nil, nil)
+						result, err := store.List(ctx, "", nil, nil, nil)
 						errorsTest.ExpectEqual(err, errors.New("user id is missing"))
 						Expect(result).To(BeNil())
 					})
 
 					It("returns an error when the user id is invalid", func() {
-						result, err := store.List(ctx, "invalid", nil, nil)
+						result, err := store.List(ctx, "invalid", nil, nil, nil)
 						errorsTest.ExpectEqual(err, errors.New("user id is invalid"))
 						Expect(result).To(BeNil())
 					})
@@ -153,7 +155,7 @@ var _ = Describe("Mongo", func() {
 					It("returns an error when the filter is invalid", func() {
 						filter := dataRawTest.RandomFilter(test.RandomOptionals())
 						filter.DataSetID = pointer.From("")
-						result, err := store.List(ctx, userID, filter, nil)
+						result, err := store.List(ctx, userID, filter, nil, nil)
 						errorsTest.ExpectEqual(err, errors.New("filter is invalid"))
 						Expect(result).To(BeNil())
 					})
@@ -161,7 +163,7 @@ var _ = Describe("Mongo", func() {
 					It("returns an error when the pagination is invalid", func() {
 						pagination := pageTest.RandomPagination()
 						pagination.Page = -1
-						result, err := store.List(ctx, userID, nil, pagination)
+						result, err := store.List(ctx, userID, nil, nil, pagination)
 						errorsTest.ExpectEqual(err, errors.New("pagination is invalid"))
 						Expect(result).To(BeNil())
 					})
@@ -169,7 +171,7 @@ var _ = Describe("Mongo", func() {
 					It("returns an error when a document is invalid", func() {
 						_, err := mongoCollection.InsertMany(context.Background(), bson.A{bson.M{"userId": userID, "revision": "invalid"}})
 						Expect(err).ToNot(HaveOccurred())
-						result, err := store.List(ctx, userID, nil, nil)
+						result, err := store.List(ctx, userID, nil, nil, nil)
 						errorsTest.ExpectEqual(err, errors.New("unable to list raw"))
 						Expect(result).To(BeNil())
 					})
@@ -235,19 +237,19 @@ var _ = Describe("Mongo", func() {
 						})
 
 						It("returns empty when the user id is unknown", func() {
-							result, err := store.List(ctx, userTest.RandomUserID(), nil, nil)
+							result, err := store.List(ctx, userTest.RandomUserID(), nil, nil, nil)
 							Expect(err).ToNot(HaveOccurred())
 							Expect(result).To(BeNil())
 						})
 
 						It("returns all user records when filter is nil", func() {
-							result, err := store.List(ctx, userID, nil, nil)
+							result, err := store.List(ctx, userID, nil, nil, nil)
 							Expect(err).ToNot(HaveOccurred())
 							Expect(result).To(HaveLen(4))
 						})
 
 						It("returns all user records when filter is empty", func() {
-							result, err := store.List(ctx, userID, &dataRaw.Filter{}, nil)
+							result, err := store.List(ctx, userID, &dataRaw.Filter{}, nil, nil)
 							Expect(err).ToNot(HaveOccurred())
 							Expect(result).To(HaveLen(4))
 						})
@@ -255,7 +257,7 @@ var _ = Describe("Mongo", func() {
 						It("returns only records matching the created date", func() {
 							createdDate := userDocs[0].CreatedTime.Format(dataRawStoreStructuredMongo.IDDateFormat)
 							filter := &dataRaw.Filter{CreatedDate: pointer.From(createdDate)}
-							result, err := store.List(ctx, userID, filter, nil)
+							result, err := store.List(ctx, userID, filter, nil, nil)
 							Expect(err).ToNot(HaveOccurred())
 							Expect(result).To(HaveLen(1))
 							for _, r := range result {
@@ -265,7 +267,7 @@ var _ = Describe("Mongo", func() {
 
 						It("returns only records matching the dataSetID filter", func() {
 							filter := &dataRaw.Filter{DataSetID: pointer.From(dataSetID)}
-							result, err := store.List(ctx, userID, filter, nil)
+							result, err := store.List(ctx, userID, filter, nil, nil)
 							Expect(err).ToNot(HaveOccurred())
 							Expect(result).To(HaveLen(3))
 							for _, r := range result {
@@ -276,7 +278,7 @@ var _ = Describe("Mongo", func() {
 						It("returns only records of the media types", func() {
 							mediaTypes := []string{sortedUserDocs[0].MediaType, sortedUserDocs[2].MediaType}
 							filter := &dataRaw.Filter{MediaTypes: pointer.From(mediaTypes)}
-							result, err := store.List(ctx, userID, filter, nil)
+							result, err := store.List(ctx, userID, filter, nil, nil)
 							Expect(err).ToNot(HaveOccurred())
 							Expect(result).ToNot(BeEmpty())
 							for _, r := range result {
@@ -286,7 +288,7 @@ var _ = Describe("Mongo", func() {
 
 						It("returns only processed records when processed is true", func() {
 							filter := &dataRaw.Filter{Processed: pointer.From(true)}
-							result, err := store.List(ctx, userID, filter, nil)
+							result, err := store.List(ctx, userID, filter, nil, nil)
 							Expect(err).ToNot(HaveOccurred())
 							Expect(result).To(HaveLen(2))
 							for _, r := range result {
@@ -296,7 +298,7 @@ var _ = Describe("Mongo", func() {
 
 						It("returns only unprocessed records when processed is false", func() {
 							filter := &dataRaw.Filter{Processed: pointer.From(false)}
-							result, err := store.List(ctx, userID, filter, nil)
+							result, err := store.List(ctx, userID, filter, nil, nil)
 							Expect(err).ToNot(HaveOccurred())
 							Expect(result).To(HaveLen(2))
 							for _, r := range result {
@@ -306,7 +308,7 @@ var _ = Describe("Mongo", func() {
 
 						It("returns only archivable records when archivable is true", func() {
 							filter := &dataRaw.Filter{Archivable: pointer.From(true)}
-							result, err := store.List(ctx, userID, filter, nil)
+							result, err := store.List(ctx, userID, filter, nil, nil)
 							Expect(err).ToNot(HaveOccurred())
 							Expect(result).To(HaveLen(1))
 							for _, r := range result {
@@ -317,7 +319,7 @@ var _ = Describe("Mongo", func() {
 
 						It("returns only archivable records when archivable is false", func() {
 							filter := &dataRaw.Filter{Archivable: pointer.From(false)}
-							result, err := store.List(ctx, userID, filter, nil)
+							result, err := store.List(ctx, userID, filter, nil, nil)
 							Expect(err).ToNot(HaveOccurred())
 							Expect(result).To(HaveLen(3))
 							for _, r := range result {
@@ -329,7 +331,7 @@ var _ = Describe("Mongo", func() {
 
 						It("returns only archivable records when archivable is true", func() {
 							filter := &dataRaw.Filter{Archivable: pointer.From(true)}
-							result, err := store.List(ctx, userID, filter, nil)
+							result, err := store.List(ctx, userID, filter, nil, nil)
 							Expect(err).ToNot(HaveOccurred())
 							Expect(result).To(HaveLen(1))
 							for _, r := range result {
@@ -340,7 +342,7 @@ var _ = Describe("Mongo", func() {
 
 						It("returns only archived records when archived is true", func() {
 							filter := &dataRaw.Filter{Archived: pointer.From(true)}
-							result, err := store.List(ctx, userID, filter, nil)
+							result, err := store.List(ctx, userID, filter, nil, nil)
 							Expect(err).ToNot(HaveOccurred())
 							Expect(result).To(HaveLen(1))
 							for _, r := range result {
@@ -350,7 +352,7 @@ var _ = Describe("Mongo", func() {
 
 						It("returns only non-archived records when archived is false", func() {
 							filter := &dataRaw.Filter{Archived: pointer.From(false)}
-							result, err := store.List(ctx, userID, filter, nil)
+							result, err := store.List(ctx, userID, filter, nil, nil)
 							Expect(err).ToNot(HaveOccurred())
 							Expect(result).To(HaveLen(3))
 							for _, r := range result {
@@ -359,7 +361,7 @@ var _ = Describe("Mongo", func() {
 						})
 
 						It("returns results ordered by createdTime ascending", func() {
-							result, err := store.List(ctx, userID, nil, nil)
+							result, err := store.List(ctx, userID, nil, nil, nil)
 							Expect(err).ToNot(HaveOccurred())
 							Expect(result).To(HaveLen(len(userDocs)))
 							for i := 1; i < len(result); i++ {
@@ -371,7 +373,7 @@ var _ = Describe("Mongo", func() {
 							pagination := page.NewPagination()
 							pagination.Page = 1
 							pagination.Size = 2
-							result, err := store.List(ctx, userID, nil, pagination)
+							result, err := store.List(ctx, userID, nil, nil, pagination)
 							Expect(err).ToNot(HaveOccurred())
 							Expect(result).To(HaveLen(2))
 
@@ -380,8 +382,8 @@ var _ = Describe("Mongo", func() {
 					})
 
 					It("returns an error when the sort is invalid", func() {
-						result, err := store.List(ctx, userID, nil, nil, dataRaw.WithSort("invalid"))
-						errorsTest.ExpectEqual(err, errors.New("sort is invalid"))
+						result, err := store.List(ctx, userID, nil, &sort.Sorts{sort.NewSort("invalid", sort.DirectionAscending)}, nil)
+						Expect(err).To(MatchError(HavePrefix("sorts is invalid")))
 						Expect(result).To(BeNil())
 					})
 
@@ -416,8 +418,12 @@ var _ = Describe("Mongo", func() {
 							return document
 						}
 
-						listIDs := func(filter *dataRaw.Filter, options ...dataRaw.ListOption) []string {
-							result, err := store.List(ctx, userID, filter, nil, options...)
+						listIDs := func(filter *dataRaw.Filter, sorts ...*sort.Sort) []string {
+							var listSorts *sort.Sorts
+							if len(sorts) > 0 {
+								listSorts = pointer.From(sort.Sorts(sorts))
+							}
+							result, err := store.List(ctx, userID, filter, listSorts, nil)
 							Expect(err).ToNot(HaveOccurred())
 							ids := []string{}
 							for _, raw := range result {
@@ -425,6 +431,9 @@ var _ = Describe("Mongo", func() {
 							}
 							return ids
 						}
+
+						sequenceAscending := sort.NewSort(dataRaw.SortFieldSequence, sort.DirectionAscending)
+						createdTimeAscending := sort.NewSort(dataRaw.SortFieldCreatedTime, sort.DirectionAscending)
 
 						documentID := func(document *dataRawStoreStructuredMongo.Document) string {
 							return document.AsRaw().ID
@@ -556,15 +565,22 @@ var _ = Describe("Mongo", func() {
 							_, err := mongoCollection.InsertOne(context.Background(), sameSequence)
 							Expect(err).ToNot(HaveOccurred())
 							filter := &dataRaw.Filter{DataSetID: pointer.From(dataSetID)}
-							Expect(listIDs(filter, dataRaw.WithSort(dataRaw.SortSequence))).To(Equal([]string{
+							Expect(listIDs(filter, sequenceAscending, createdTimeAscending)).To(Equal([]string{
 								documentID(withoutSequence), documentID(from50), documentID(sameSequence), documentID(from100), documentID(unprocessed), documentID(spanningGroups), documentID(inLaterGroup),
 							}))
 						})
 
 						It("sorts the records of the sequence group by sequence", func() {
 							filter := &dataRaw.Filter{DataSetID: pointer.From(dataSetID), SequenceGroup: pointer.From(int64(0))}
-							Expect(listIDs(filter, dataRaw.WithSort(dataRaw.SortSequence))).To(Equal([]string{
+							Expect(listIDs(filter, sequenceAscending)).To(Equal([]string{
 								documentID(from50), documentID(from100), documentID(unprocessed),
+							}))
+						})
+
+						It("sorts the records of the sequence group by sequence, latest first", func() {
+							filter := &dataRaw.Filter{DataSetID: pointer.From(dataSetID), SequenceGroup: pointer.From(int64(0))}
+							Expect(listIDs(filter, sort.NewSort(dataRaw.SortFieldSequence, sort.DirectionDescending))).To(Equal([]string{
+								documentID(unprocessed), documentID(from100), documentID(from50),
 							}))
 						})
 					})

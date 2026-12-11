@@ -59,6 +59,7 @@ var _ = Describe("Base", func() {
 			Expect(datum.Notes).To(BeNil())
 			Expect(datum.Origin).To(BeNil())
 			Expect(datum.Payload).To(BeNil())
+			Expect(datum.Revision).To(Equal(0))
 			Expect(datum.Revisions).To(BeNil())
 			Expect(datum.Source).To(BeNil())
 			Expect(datum.Tags).To(BeNil())
@@ -83,8 +84,11 @@ var _ = Describe("Base", func() {
 			Entry("succeeds",
 				func(datum *types.Base) {},
 			),
-			Entry("with revisions",
-				func(datum *types.Base) { datum.Revisions = dataTest.RandomRevisions() },
+			Entry("without revisions",
+				func(datum *types.Base) {
+					datum.Revision = 0
+					datum.Revisions = nil
+				},
 			),
 		)
 	})
@@ -760,6 +764,15 @@ var _ = Describe("Base", func() {
 					func(datum *types.Base) { datum.VersionInternal = 0 },
 					structure.Origins(),
 				),
+				Entry("revision; out of range (lower)",
+					func(datum *types.Base) { datum.Revision = -1 },
+					[]structure.Origin{structure.OriginStore},
+					errorsTest.WithPointerSource(structureValidator.ErrorValueNotGreaterThanOrEqualTo(-1, 0), "/revision"),
+				),
+				Entry("revision; in range (lower)",
+					func(datum *types.Base) { datum.Revision = 0 },
+					structure.Origins(),
+				),
 				Entry("multiple errors with store origin",
 					func(datum *types.Base) {
 						datum.UserID = nil
@@ -1203,17 +1216,17 @@ var _ = Describe("Base", func() {
 			})
 		})
 
-		Context("GetVersionInternal", func() {
-			It("gets the version internal", func() {
-				Expect(datum.GetVersionInternal()).To(Equal(datumBase.VersionInternal))
+		Context("GetRevision", func() {
+			It("gets the revision", func() {
+				Expect(datum.GetRevision()).To(Equal(datumBase.Revision))
 			})
 		})
 
-		Context("SetVersionInternal", func() {
-			It("sets the version internal", func() {
-				versionInternal := dataTypesTest.NewVersionInternal()
-				datum.SetVersionInternal(versionInternal)
-				Expect(datumBase.VersionInternal).To(Equal(versionInternal))
+		Context("SetRevision", func() {
+			It("sets the revision", func() {
+				revision := test.RandomIntFromRange(1, 10)
+				datum.SetRevision(revision)
+				Expect(datumBase.Revision).To(Equal(revision))
 			})
 		})
 	})

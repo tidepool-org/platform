@@ -237,10 +237,9 @@ var _ = Describe("DataSet", func() {
 				Entry("succeeds",
 					func(datum *data.DataSetUpdate) {},
 				),
-				Entry("metadata and condition valid",
+				Entry("metadata valid",
 					func(datum *data.DataSetUpdate) {
 						datum.Metadata = metadataTest.RandomMetadataMapPointer()
-						datum.Condition = data.NewDataSetConditionWithRevision(pointer.FromInt(test.RandomIntFromRange(0, 100)))
 					},
 				),
 				Entry("metadata invalid",
@@ -249,22 +248,12 @@ var _ = Describe("DataSet", func() {
 					},
 					errorsTest.WithPointerSource(structureValidator.ErrorSizeNotLessThanOrEqualTo(4110, metadata.MetadataSizeMaximum), "/metadata"),
 				),
-				Entry("condition invalid",
-					func(datum *data.DataSetUpdate) {
-						datum.Condition = data.NewDataSetConditionWithRevision(pointer.FromInt(-1))
-					},
-					errorsTest.WithPointerSource(structureValidator.ErrorValueNotGreaterThanOrEqualTo(-1, 0), "/condition/revision"),
-				),
 			)
 		})
 
 		Context("IsEmpty", func() {
 			It("returns true when nothing is set", func() {
 				Expect(data.NewDataSetUpdate().IsEmpty()).To(BeTrue())
-			})
-
-			It("returns true with only a condition", func() {
-				Expect((&data.DataSetUpdate{Condition: data.NewDataSetConditionWithRevision(pointer.FromInt(1))}).IsEmpty()).To(BeTrue())
 			})
 
 			It("returns false with metadata", func() {

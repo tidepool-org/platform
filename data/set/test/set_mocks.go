@@ -17,6 +17,7 @@ import (
 
 	data "github.com/tidepool-org/platform/data"
 	page "github.com/tidepool-org/platform/page"
+	request "github.com/tidepool-org/platform/request"
 )
 
 // MockClient is a mock of DataSetAccessor interface.
@@ -199,18 +200,18 @@ func (c *MockClientListUserDataSetsCall) DoAndReturn(f func(context.Context, str
 }
 
 // UpdateDataSet mocks base method.
-func (m *MockClient) UpdateDataSet(ctx context.Context, id string, update *data.DataSetUpdate) (*data.DataSet, error) {
+func (m *MockClient) UpdateDataSet(ctx context.Context, id string, condition *request.Condition, update *data.DataSetUpdate) (*data.DataSet, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "UpdateDataSet", ctx, id, update)
+	ret := m.ctrl.Call(m, "UpdateDataSet", ctx, id, condition, update)
 	ret0, _ := ret[0].(*data.DataSet)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // UpdateDataSet indicates an expected call of UpdateDataSet.
-func (mr *MockClientMockRecorder) UpdateDataSet(ctx, id, update any) *MockClientUpdateDataSetCall {
+func (mr *MockClientMockRecorder) UpdateDataSet(ctx, id, condition, update any) *MockClientUpdateDataSetCall {
 	mr.mock.ctrl.T.Helper()
-	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateDataSet", reflect.TypeOf((*MockClient)(nil).UpdateDataSet), ctx, id, update)
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateDataSet", reflect.TypeOf((*MockClient)(nil).UpdateDataSet), ctx, id, condition, update)
 	return &MockClientUpdateDataSetCall{Call: call}
 }
 
@@ -226,13 +227,13 @@ func (c *MockClientUpdateDataSetCall) Return(arg0 *data.DataSet, arg1 error) *Mo
 }
 
 // Do rewrite *gomock.Call.Do
-func (c *MockClientUpdateDataSetCall) Do(f func(context.Context, string, *data.DataSetUpdate) (*data.DataSet, error)) *MockClientUpdateDataSetCall {
+func (c *MockClientUpdateDataSetCall) Do(f func(context.Context, string, *request.Condition, *data.DataSetUpdate) (*data.DataSet, error)) *MockClientUpdateDataSetCall {
 	c.Call = c.Call.Do(f)
 	return c
 }
 
 // DoAndReturn rewrite *gomock.Call.DoAndReturn
-func (c *MockClientUpdateDataSetCall) DoAndReturn(f func(context.Context, string, *data.DataSetUpdate) (*data.DataSet, error)) *MockClientUpdateDataSetCall {
+func (c *MockClientUpdateDataSetCall) DoAndReturn(f func(context.Context, string, *request.Condition, *data.DataSetUpdate) (*data.DataSet, error)) *MockClientUpdateDataSetCall {
 	c.Call = c.Call.DoAndReturn(f)
 	return c
 }

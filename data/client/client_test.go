@@ -89,20 +89,69 @@ var _ = Describe("Client", func() {
 		})
 
 		Context("UpdateDataSet", func() {
-			It("returns an error without a request when the update has metadata", func() {
-				update := &data.DataSetUpdate{Metadata: metadataTest.RandomMetadataMapPointer()}
-				result, err := clnt.UpdateDataSet(ctx, dataTest.RandomDataSetID(), update)
-				Expect(err).To(MatchError("update with metadata or condition is not supported"))
+			var dataSetID string
+
+			BeforeEach(func() {
+				dataSetID = dataTest.RandomDataSetID()
+			})
+
+			It("returns an error without a request when the condition is invalid", func() {
+				update := &data.DataSetUpdate{State: pointer.FromString("closed")}
+				result, err := clnt.UpdateDataSet(ctx, dataSetID, request.NewConditionWithRevision(pointer.FromInt(-1)), update)
+				Expect(err).To(MatchError("condition is invalid; value -1 is not greater than or equal to 0"))
 				Expect(result).To(BeNil())
 				Expect(server.ReceivedRequests()).To(BeEmpty())
 			})
 
-			It("returns an error without a request when the update has a condition", func() {
-				update := &data.DataSetUpdate{State: pointer.FromString("closed"), Condition: data.NewDataSetConditionWithRevision(pointer.FromInt(1))}
-				result, err := clnt.UpdateDataSet(ctx, dataTest.RandomDataSetID(), update)
-				Expect(err).To(MatchError("update with metadata or condition is not supported"))
+			It("returns an error without a request when the update has metadata", func() {
+				update := &data.DataSetUpdate{Metadata: metadataTest.RandomMetadataMapPointer()}
+				result, err := clnt.UpdateDataSet(ctx, dataSetID, nil, update)
+				Expect(err).To(MatchError("update with metadata is not supported"))
 				Expect(result).To(BeNil())
 				Expect(server.ReceivedRequests()).To(BeEmpty())
+			})
+
+			Context("with server token", func() {
+				var sessionToken string
+
+				BeforeEach(func() {
+					mockController := gomock.NewController(GinkgoT())
+					serverSessionTokenProvider := authTest.NewMockServerSessionTokenProvider(mockController)
+					sessionToken = dataTest.NewSessionToken()
+					serverSessionTokenProvider.EXPECT().ServerSessionToken().Return(sessionToken, nil).AnyTimes()
+					ctx = auth.NewContextWithServerSessionTokenProvider(ctx, serverSessionTokenProvider)
+				})
+
+				It("sends the condition revision as a query parameter and returns the updated data set", func() {
+					revision := test.RandomIntFromRange(1, 100)
+					server.AppendHandlers(
+						CombineHandlers(
+							VerifyRequest("PUT", fmt.Sprintf("/v1/data_sets/%s", dataSetID), fmt.Sprintf("revision=%d", revision)),
+							VerifyHeaderKV("X-Tidepool-Session-Token", sessionToken),
+							VerifyJSON(`{"state":"closed"}`),
+							RespondWithJSONEncoded(http.StatusOK, map[string]any{"data": map[string]any{"uploadId": dataSetID, "revision": revision + 1}})),
+					)
+					update := &data.DataSetUpdate{State: pointer.FromString("closed")}
+					result, err := clnt.UpdateDataSet(ctx, dataSetID, request.NewConditionWithRevision(pointer.FromInt(revision)), update)
+					Expect(err).ToNot(HaveOccurred())
+					Expect(result).ToNot(BeNil())
+					Expect(result.UploadID).To(Equal(pointer.FromString(dataSetID)))
+					Expect(result.Revision).To(Equal(revision + 1))
+					Expect(server.ReceivedRequests()).To(HaveLen(1))
+				})
+
+				It("returns nil when the data set is not found, or not at the condition revision", func() {
+					server.AppendHandlers(
+						CombineHandlers(
+							VerifyRequest("PUT", fmt.Sprintf("/v1/data_sets/%s", dataSetID), "revision=1"),
+							RespondWith(http.StatusNotFound, nil)),
+					)
+					update := &data.DataSetUpdate{State: pointer.FromString("closed")}
+					result, err := clnt.UpdateDataSet(ctx, dataSetID, request.NewConditionWithRevision(pointer.FromInt(1)), update)
+					Expect(err).ToNot(HaveOccurred())
+					Expect(result).To(BeNil())
+					Expect(server.ReceivedRequests()).To(HaveLen(1))
+				})
 			})
 		})
 

@@ -32,38 +32,11 @@ const (
 	// its data set, which the work that processes it writes.
 	MetadataKeyProcessedOrdinal = "processedOrdinal"
 
-	SortCreatedTime = "createdTime"
-	SortSequence    = "sequence"
+	SortFieldCreatedTime = "createdTime"
+	SortFieldSequence    = "sequence" // By minimum sequence group, then minimum sequence number; raw data without one first
 
 	ErrorCodeDataRawUpdateConflict = "data-raw-update-conflict"
 )
-
-// ListOption chooses the sort of List: SortCreatedTime by default, or SortSequence, by minimum sequence group, then
-// minimum sequence number, then created time, with raw data without a sequence first.
-type ListOption struct {
-	sort *string
-}
-
-func (l ListOption) Sort() string {
-	if l.sort == nil {
-		return SortCreatedTime
-	}
-	return *l.sort
-}
-
-func ListOptions(options []ListOption) ListOption {
-	option := ListOption{}
-	for _, o := range options {
-		if o.sort != nil {
-			option.sort = o.sort
-		}
-	}
-	return option
-}
-
-func WithSort(sort string) ListOption {
-	return ListOption{sort: pointer.From(sort)}
-}
 
 type Filter struct {
 	CreatedDate *string   `json:"createdDate,omitempty" bson:"createdDate,omitempty"`

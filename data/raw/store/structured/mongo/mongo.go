@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tidepool-org/platform/sort"
+
 	"go.mongodb.org/mongo-driver/bson"
 	bsonPrimitive "go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo"
@@ -40,10 +42,11 @@ const (
 	metadataKeyMaximumSequenceGroup  = "metadata." + dataRaw.MetadataKeyMaximumSequenceGroup
 )
 
-var sorts = map[string]bson.D{
-	dataRaw.SortCreatedTime: {{Key: "createdTime", Value: 1}},
-	// Raw data without a sequence sorts first, as missing fields sort before numbers
-	dataRaw.SortSequence: {{Key: metadataKeyMinimumSequenceGroup, Value: 1}, {Key: metadataKeyMinimumSequenceNumber, Value: 1}, {Key: "createdTime", Value: 1}},
+// sortKeys are the keys of each sort field; raw data without a sequence sorts first, as missing fields sort before
+// numbers.
+var sortKeys = map[string][]string{
+	dataRaw.SortFieldCreatedTime: {"createdTime"},
+	dataRaw.SortFieldSequence:    {metadataKeyMinimumSequenceGroup, metadataKeyMinimumSequenceNumber},
 }
 
 type Store struct {
@@ -115,7 +118,7 @@ func (s *Store) EnsureIndexes() error {
 	})
 }
 
-func (s *Store) List(ctx context.Context, userID string, filter *dataRaw.Filter, pagination *page.Pagination, options ...dataRaw.ListOption) ([]*dataRaw.Raw, error) {
+func (s *Store) List(ctx context.Context, userID string, filter *dataRaw.Filter, sorts *sort.Sorts, pagination *page.Pagination) ([]*dataRaw.Raw, error) {
 	if ctx == nil {
 		return nil, errors.New("context is missing")
 	}
@@ -129,18 +132,22 @@ func (s *Store) List(ctx context.Context, userID string, filter *dataRaw.Filter,
 	} else if err := structureValidator.New(log.LoggerFromContext(ctx)).Validate(filter); err != nil {
 		return nil, errors.Wrap(err, "filter is invalid")
 	}
+	if sorts == nil {
+		sorts = &sort.Sorts{sort.NewSort(dataRaw.SortFieldCreatedTime, sort.DirectionAscending)}
+	} else if err := structureValidator.New(log.LoggerFromContext(ctx)).Validate(sorts); err != nil {
+		return nil, errors.Wrap(err, "sorts is invalid")
+	}
+	sortDocument, err := storeStructuredMongo.SortDocument(sorts, sortKeys)
+	if err != nil {
+		return nil, errors.Wrap(err, "sorts is invalid")
+	}
 	if pagination == nil {
 		pagination = page.NewPagination()
 	} else if err := structureValidator.New(log.LoggerFromContext(ctx)).Validate(pagination); err != nil {
 		return nil, errors.Wrap(err, "pagination is invalid")
 	}
-	sort := dataRaw.ListOptions(options).Sort()
-	sortDocument, ok := sorts[sort]
-	if !ok {
-		return nil, errors.New("sort is invalid")
-	}
 
-	ctx, lgr := log.ContextAndLoggerWithFields(ctx, log.Fields{"userId": userID, "filter": filter, "pagination": pagination, "sort": sort})
+	ctx, lgr := log.ContextAndLoggerWithFields(ctx, log.Fields{"userId": userID, "filter": filter, "sorts": sorts, "pagination": pagination})
 
 	now := time.Now()
 	defer func() { lgr.WithField("duration", time.Since(now)/time.Microsecond).Debug("List") }()

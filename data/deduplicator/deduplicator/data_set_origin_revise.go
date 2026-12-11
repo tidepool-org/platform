@@ -11,6 +11,9 @@ import (
 	"github.com/tidepool-org/platform/data/revision"
 	dataStore "github.com/tidepool-org/platform/data/store"
 	"github.com/tidepool-org/platform/data/types"
+	"github.com/tidepool-org/platform/data/types/calculator"
+	"github.com/tidepool-org/platform/data/types/device/alarm"
+	"github.com/tidepool-org/platform/data/types/device/reservoirchange"
 	"github.com/tidepool-org/platform/errors"
 	"github.com/tidepool-org/platform/pointer"
 	storeStructuredMongo "github.com/tidepool-org/platform/store/structured/mongo"
@@ -42,8 +45,8 @@ func ErrorRevisionsCorrupt(originID string, format string, a ...any) error {
 }
 
 // ErrorRevisionConflict is returned when a datum changed between being read and being written.
-func ErrorRevisionConflict(originID string, version int) error {
-	return errors.Preparedf(ErrorCodeRevisionConflict, "revision conflict", "origin id %q at version %d", originID, version)
+func ErrorRevisionConflict(originID string, revision int) error {
+	return errors.Preparedf(ErrorCodeRevisionConflict, "revision conflict", "origin id %q at revision %d", originID, revision)
 }
 
 func IsErrorRevisionsExceeded(err error) bool {
@@ -90,7 +93,7 @@ func (d *DataSetOriginRevise) AddData(ctx context.Context, dataSet *data.DataSet
 		return nil
 	}
 
-	originIDs := make([]string, 0, len(dataSetData))
+	selectors := make(data.Selectors, 0, len(dataSetData))
 	seen := make(map[string]bool, len(dataSetData))
 	for _, datum := range dataSetData {
 		originID := originIDOf(datum)
@@ -100,14 +103,9 @@ func (d *DataSetOriginRevise) AddData(ctx context.Context, dataSet *data.DataSet
 			return errors.Newf("origin id %q is duplicated", originID)
 		}
 		seen[originID] = true
-		originIDs = append(originIDs, originID)
-	}
-
-	selectors := data.Selectors{}
-	for _, originID := range originIDs {
 		selectors = append(selectors, &data.Selector{Origin: &data.SelectorOrigin{ID: pointer.FromString(originID)}})
 	}
-	documents, err := d.DataStore.GetDataSetDocuments(ctx, dataSet, &selectors)
+	documents, err := d.DataStore.GetDataSetDataDocuments(ctx, dataSet, &selectors)
 	if err != nil {
 		return err
 	}
@@ -125,15 +123,16 @@ func (d *DataSetOriginRevise) AddData(ctx context.Context, dataSet *data.DataSet
 	now := time.Now().UTC().Truncate(time.Millisecond)
 	var inserts data.Data
 	for _, datum := range dataSetData {
-		entry := data.Revision{Provenance: datum.GetProvenance(), Time: now}
+		referenceStoredChildren(datum, stored)
+		entry := &data.Revision{Provenance: datum.GetProvenance(), Time: now}
 		if existing, exists := stored[originIDOf(datum)]; exists {
 			if err = d.revise(ctx, dataSet, datum, existing, entry); err != nil {
 				return err
 			}
 		} else {
 			datum.SetActive(true)
-			datum.SetVersionInternal(1)
-			datum.SetRevisions(&[]data.Revision{entry})
+			datum.SetRevision(1)
+			datum.SetRevisions(&data.Revisions{entry})
 			inserts = append(inserts, datum)
 		}
 	}
@@ -144,7 +143,7 @@ func (d *DataSetOriginRevise) AddData(ctx context.Context, dataSet *data.DataSet
 }
 
 // revise updates the stored datum in place when the incoming one differs, appending the revision that undoes it.
-func (d *DataSetOriginRevise) revise(ctx context.Context, dataSet *data.DataSet, datum data.Datum, stored *storedDatum, entry data.Revision) error {
+func (d *DataSetOriginRevise) revise(ctx context.Context, dataSet *data.DataSet, datum data.Datum, stored *storedDatum, entry *data.Revision) error {
 	datum.SetActive(true)
 
 	document, err := revision.ToMap(datum)
@@ -177,17 +176,10 @@ func (d *DataSetOriginRevise) revise(ctx context.Context, dataSet *data.DataSet,
 	if err != nil {
 		return err
 	}
-	revisions := append(slices.Clone(stored.revisions()), entry)
-	if err = d.updateDatum(ctx, dataSet, stored, update, revisions); err != nil {
-		return err
-	}
-
-	datum.SetVersionInternal(stored.VersionInternal + 1)
-	datum.SetRevisions(&revisions)
-	return nil
+	return d.updateDatum(ctx, dataSet, stored, update, append(slices.Clone(stored.revisions()), entry))
 }
 
-// DeleteData with data raw selectors undoes everything the raw data records wrote: a datum a raw only changed gets
+// DeleteData with provenance selectors undoes everything the raw data records wrote: a datum a raw only changed gets
 // its revisions undone and popped, and a datum a raw created is destroyed. Any other selector destroys as the base
 // deduplicator does.
 func (d *DataSetOriginRevise) DeleteData(ctx context.Context, dataSet *data.DataSet, selectors *data.Selectors) error {
@@ -199,13 +191,15 @@ func (d *DataSetOriginRevise) DeleteData(ctx context.Context, dataSet *data.Data
 	}
 	if selectors == nil {
 		return errors.New("selectors is missing")
+	} else if len(*selectors) == 0 {
+		return nil
 	}
 	dataRawIDs, ok := dataRawIDsOf(selectors)
 	if !ok {
 		return d.Base.DeleteData(ctx, dataSet, selectors)
 	}
 
-	documents, err := d.DataStore.GetDataSetDocuments(ctx, dataSet, selectors)
+	documents, err := d.DataStore.GetDataSetDataDocuments(ctx, dataSet, selectors)
 	if err != nil {
 		return err
 	}
@@ -258,42 +252,41 @@ func (d *DataSetOriginRevise) undo(ctx context.Context, dataSet *data.DataSet, s
 	return d.updateDatum(ctx, dataSet, stored, update, revisions[:count])
 }
 
-// updateDatum writes the update and the revisions to the stored datum, guarded by the origin id and the version it
-// was read at. A stale update that matches a datum a rewind destroyed and recreated at the same version is undone
-// by the clean that precedes the next conversion, or refused as corrupt by it.
-func (d *DataSetOriginRevise) updateDatum(ctx context.Context, dataSet *data.DataSet, stored *storedDatum, update bson.M, revisions []data.Revision) error {
-	selectors := &data.Selectors{{
-		Origin:  &data.SelectorOrigin{ID: pointer.FromString(stored.originID())},
-		Version: pointer.FromInt(stored.VersionInternal),
-	}}
-	update = withRevisions(update, revisions)
+// updateDatum applies the update to the stored datum and sets its revisions, or unsets them when there are none
+// left, guarded by its origin id and the revision it was read at.
+func (d *DataSetOriginRevise) updateDatum(ctx context.Context, dataSet *data.DataSet, stored *storedDatum, update *data.DatumUpdate, revisions data.Revisions) error {
+	if len(revisions) > 0 {
+		update.Set["revisions"] = revisions
+	} else {
+		update.Unset["revisions"] = 1
+	}
+	selector := &data.Selector{Origin: &data.SelectorOrigin{ID: pointer.FromString(stored.originID())}, Revision: pointer.FromInt(stored.Revision)}
 
-	err := d.DataStore.UpdateDataSetDatum(ctx, dataSet, selectors, update)
+	err := d.DataStore.UpdateDataSetDatum(ctx, dataSet, selector, update)
 	if dataStore.IsErrorDatumUpdateConflict(err) {
-		return ErrorRevisionConflict(stored.originID(), stored.VersionInternal)
+		return ErrorRevisionConflict(stored.originID(), stored.Revision)
 	}
 	return err
 }
 
-// withRevisions returns the update with the revisions set, or unset when there are none left.
-func withRevisions(update bson.M, revisions []data.Revision) bson.M {
-	operator, value := "$set", any(revisions)
-	if len(revisions) == 0 {
-		operator, value = "$unset", 1
-	}
-	result := bson.M{}
-	for key, fields := range update {
-		result[key] = fields
-	}
-	fields := bson.M{}
-	if existing, ok := result[operator].(bson.M); ok {
-		for key, field := range existing {
-			fields[key] = field
+// referenceStoredChildren points the datum at the stored id of a child added to the batch in normalization, such as
+// the bolus of a calculator: every conversion gives the child a new id, but a stored child keeps its own.
+func referenceStoredChildren(datum data.Datum, stored map[string]*storedDatum) {
+	reference := func(child *data.Datum, childID **string) {
+		if child == nil || *child == nil || *childID == nil {
+			return
+		} else if existing, exists := stored[originIDOf(*child)]; exists {
+			*childID = pointer.FromString(*existing.ID)
 		}
 	}
-	fields["revisions"] = value
-	result[operator] = fields
-	return result
+	switch typed := datum.(type) {
+	case *calculator.Calculator:
+		reference(typed.Bolus, &typed.BolusID)
+	case *reservoirchange.ReservoirChange:
+		reference(typed.Status, &typed.StatusID)
+	case *alarm.Alarm:
+		reference(typed.Status, &typed.StatusID)
+	}
 }
 
 // storedDatum is a stored document decoded as a base datum, with the document itself for the diff.
@@ -321,7 +314,7 @@ func (s *storedDatum) originID() string {
 	return originIDOf(&s.Base)
 }
 
-func (s *storedDatum) revisions() []data.Revision {
+func (s *storedDatum) revisions() data.Revisions {
 	if s.Revisions == nil {
 		return nil
 	}
@@ -344,20 +337,20 @@ func dataRawIDOf(provenance *data.Provenance) string {
 
 // isCreation reports whether the revision at the index is the one that created the datum: the first, with no undo.
 // A datum written by another deduplicator has no creation revision.
-func isCreation(revisions []data.Revision, index int) bool {
+func isCreation(revisions data.Revisions, index int) bool {
 	return index == 0 && revisions[0].Undo == nil
 }
 
-// dataRawIDsOf returns the data raw ids of the selectors when they are data raw selectors, skipping nil ones.
+// dataRawIDsOf returns the data raw ids of the selectors when they are provenance selectors, skipping nil ones.
 func dataRawIDsOf(selectors *data.Selectors) (map[string]bool, bool) {
 	dataRawIDs := map[string]bool{}
 	for _, selector := range *selectors {
 		if selector == nil {
 			continue
-		} else if selector.DataRaw == nil || selector.DataRaw.ID == nil {
+		} else if selector.Provenance == nil || selector.Provenance.DataRaw == nil || selector.Provenance.DataRaw.ID == nil {
 			return nil, false
 		}
-		dataRawIDs[*selector.DataRaw.ID] = true
+		dataRawIDs[*selector.Provenance.DataRaw.ID] = true
 	}
 	return dataRawIDs, len(dataRawIDs) > 0
 }
