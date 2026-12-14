@@ -41,7 +41,7 @@ var _ = Describe("User", func() {
 	Context("Profile", func() {
 		DescribeTable("ToLegacyProfile",
 			func(profile *user.Profile, legacyProfile *user.LegacyUserProfile, roles []string) {
-				Expect(profile.ToLegacyProfile(roles)).To(BeComparableTo(legacyProfile))
+				Expect(profile.ToLegacyProfile(roles, "")).To(BeComparableTo(legacyProfile))
 			},
 			Entry("Regular patient", &user.Profile{
 				FullName:       "Bob",

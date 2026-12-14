@@ -49,9 +49,10 @@ func NewConfig() (*Config, error) {
 // seagll migration to keycloak is in progress.
 type LegacySeagullProfileRepository struct {
 	*storeStructuredMongo.Repository
+	userAccessor user.UserAccessor
 }
 
-func NewLegacySeagullProfileRepository(c *Config) (*LegacySeagullProfileRepository, error) {
+func NewLegacySeagullProfileRepository(c *Config, userAccessor user.UserAccessor) (*LegacySeagullProfileRepository, error) {
 	if c == nil {
 		return nil, errors.New("config is missing")
 	}
@@ -62,7 +63,8 @@ func NewLegacySeagullProfileRepository(c *Config) (*LegacySeagullProfileReposito
 		return nil, err
 	}
 	return &LegacySeagullProfileRepository{
-		store.GetRepository("seagull"),
+		Repository:   store.GetRepository("seagull"),
+		userAccessor: userAccessor,
 	}, nil
 }
 
@@ -88,7 +90,15 @@ func (p *LegacySeagullProfileRepository) FindLegacyUserProfile(ctx context.Conte
 		return nil, err
 	}
 
-	return doc.ToLegacyProfile()
+	usr, err := p.userAccessor.Get(ctx, userID)
+	var email string
+	if err != nil && !errors.Is(err, user.ErrUserNotFound) {
+		return nil, err
+	} else if err == nil && usr != nil {
+		email = usr.Email()
+	}
+
+	return doc.ToLegacyProfile(email)
 }
 
 func (p *LegacySeagullProfileRepository) UpdateLegacyUserProfile(ctx context.Context, userID string, profile *user.LegacyUserProfile) error {

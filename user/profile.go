@@ -119,7 +119,7 @@ func (up *Profile) IsClinicianProfile(roles []string) bool {
 	return up.Clinic != nil || HasClinicOrClinicianRole(roles)
 }
 
-func (up *Profile) ToLegacyProfile(roles []string) *LegacyUserProfile {
+func (up *Profile) ToLegacyProfile(roles []string, patientEmail string) *LegacyUserProfile {
 	legacyProfile := &LegacyUserProfile{
 		FullName:        up.FullName,
 		MigrationStatus: MigrationCompleted, // If we have a non legacy UserProfile, then that means the legacy version has been migrated from seagull (or it never existed which is equivalent for the new user profile purposes)
@@ -147,6 +147,10 @@ func (up *Profile) ToLegacyProfile(roles []string) *LegacyUserProfile {
 			About:          up.About,
 			MRN:            up.MRN,
 			BiologicalSex:  up.BiologicalSex,
+		}
+		patientEmail = strings.TrimSpace(patientEmail)
+		if patientEmail != "" {
+			legacyProfile.Emails = []string{patientEmail}
 		}
 	}
 	// only custodiaL fake child accounts have Patient.FullName set
@@ -218,6 +222,7 @@ type LegacyUserProfile struct {
 	Patient         *LegacyPatientProfile `json:"patient,omitempty"`
 	Clinic          *ClinicProfile        `json:"clinic,omitempty"`
 	MigrationStatus migrationStatus       `json:"-"`
+	Emails          []string              `json:"emails,omitempty"`
 }
 
 type LegacyPatientProfile struct {
