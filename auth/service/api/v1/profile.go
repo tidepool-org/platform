@@ -169,6 +169,9 @@ func (r *Router) GetUsersWithProfiles(res rest.ResponseWriter, req *rest.Request
 					TrustorPermissions: trustPerms.TrustorPermissions,
 				},
 			}
+			if email := sharedUser.Email(); email != "" {
+				trustUser.Emails = []string{email}
+			}
 			// Users without profiles are also returned in the response but only
 			// users with profiles will have their "profile" field set.
 			if seagullProfile != nil {

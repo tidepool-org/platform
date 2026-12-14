@@ -701,7 +701,8 @@ var _ = Describe("Router", func() {
 						It("returns custodial profile w/o the unclaimed email", func() {
 							userResults := []user.TrustUser{
 								{
-									User: *sanitizedUnclaimedCustodialDetails,
+									User:   *sanitizedUnclaimedCustodialDetails,
+									Emails: []string{"unclaimed-custodial-automation+999@tidepool.org"},
 									TrustPermissions: user.TrustPermissions{
 										TrustorPermissions: &permission.Permission{
 											permission.Custodian: struct{}{},
@@ -726,7 +727,8 @@ var _ = Describe("Router", func() {
 						It("returns custodial profile with the unclaimed custodial email", func() {
 							userResults := []user.TrustUser{
 								{
-									User: *unclaimedCustodialDetails,
+									User:   *unclaimedCustodialDetails,
+									Emails: []string{"unclaimed-custodial-automation+999@tidepool.org"},
 									TrustPermissions: user.TrustPermissions{
 										TrustorPermissions: &permission.Permission{
 											permission.Custodian: map[string]any{},
@@ -895,7 +897,8 @@ var _ = Describe("Router", func() {
 							It("returns sharer's user info w/ sharee.", func() {
 								userResults := []user.TrustUser{
 									{
-										User: *userDetails,
+										User:   *userDetails,
+										Emails: []string{"dev@tidepool.org"},
 										TrustPermissions: user.TrustPermissions{
 											TrustorPermissions: &permission.Permission{
 												permission.Read: map[string]any{},
@@ -924,7 +927,8 @@ var _ = Describe("Router", func() {
 							It("returns sharer's full user info w/ sharee.", func() {
 								userResults := []user.TrustUser{
 									{
-										User: *sanitizedUserDetails,
+										User:   *sanitizedUserDetails,
+										Emails: []string{"dev@tidepool.org"},
 										TrustPermissions: user.TrustPermissions{
 											TrustorPermissions: &permission.Permission{
 												permission.Read: struct{}{},
@@ -998,7 +1002,8 @@ var _ = Describe("Router", func() {
 							It("returns full sharer details if service", func() {
 								userResults := []user.TrustUser{
 									{
-										User: *userDetails,
+										User:   *userDetails,
+										Emails: []string{"dev@tidepool.org"},
 										TrustPermissions: user.TrustPermissions{
 											TrustorPermissions: &permission.Permission{
 												permission.Read: struct{}{},
@@ -1027,7 +1032,8 @@ var _ = Describe("Router", func() {
 							It("returns sharer's limited user info w/ sharee", func() {
 								userResults := []user.TrustUser{
 									{
-										User: *sanitizedUserDetails,
+										User:   *sanitizedUserDetails,
+										Emails: []string{"dev@tidepool.org"},
 										TrustPermissions: user.TrustPermissions{
 											TrustorPermissions: &permission.Permission{
 												permission.Read: struct{}{},
@@ -1048,7 +1054,8 @@ var _ = Describe("Router", func() {
 
 								userResults := []user.TrustUser{
 									{
-										User: *limitedShareeDetails,
+										User:   *limitedShareeDetails,
+										Emails: []string{"sharee@tidepool.org"},
 										TrustPermissions: user.TrustPermissions{
 											TrusteePermissions: &permission.Permission{
 												permission.Read: struct{}{},
