@@ -2,7 +2,9 @@ package mongo
 
 import (
 	"context"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/tidepool-org/platform/sort"
 
@@ -13,16 +15,199 @@ import (
 
 	"github.com/tidepool-org/platform/errors"
 	"github.com/tidepool-org/platform/page"
+	storeStructured "github.com/tidepool-org/platform/store/structured"
 )
 
+// The collection is not embedded, so a collection method is only reachable once added here, choosing whether it
+// honors a server timeout.
 type Repository struct {
-	*mongo.Collection
+	collection          *mongo.Collection
+	serverTimeoutClient *ServerTimeoutClient
 }
 
-func NewRepository(collection *mongo.Collection) *Repository {
-	return &Repository{
-		collection,
+func NewRepository(collection *mongo.Collection, serverTimeoutClient *ServerTimeoutClient) (*Repository, error) {
+	if collection == nil {
+		return nil, errors.New("collection is missing")
 	}
+	if serverTimeoutClient == nil {
+		return nil, errors.New("server timeout client is missing")
+	}
+
+	return &Repository{
+		collection:          collection,
+		serverTimeoutClient: serverTimeoutClient,
+	}, nil
+}
+
+func (r *Repository) Database() *mongo.Database {
+	return r.collection.Database()
+}
+
+func (r *Repository) Name() string {
+	return r.collection.Name()
+}
+
+func (r *Repository) Indexes() mongo.IndexView {
+	return r.collection.Indexes()
+}
+
+func (r *Repository) Drop(ctx context.Context) error {
+	return r.collection.Drop(ctx)
+}
+
+func (r *Repository) Find(ctx context.Context, filter interface{}, opts ...*options.FindOptions) (*mongo.Cursor, error) {
+	return r.collection.Find(ctx, filter, opts...)
+}
+
+func (r *Repository) FindOne(ctx context.Context, filter interface{}, opts ...*options.FindOneOptions) *mongo.SingleResult {
+	return r.collection.FindOne(ctx, filter, opts...)
+}
+
+func (r *Repository) CountDocuments(ctx context.Context, filter interface{}, opts ...*options.CountOptions) (int64, error) {
+	return r.collection.CountDocuments(ctx, filter, opts...)
+}
+
+func (r *Repository) Distinct(ctx context.Context, fieldName string, filter interface{}, opts ...*options.DistinctOptions) ([]interface{}, error) {
+	return r.collection.Distinct(ctx, fieldName, filter, opts...)
+}
+
+// A pipeline ending in $merge or $out writes. The driver omits maxTimeMS from an aggregate whose context has a
+// deadline, even on the server timeout client, so a server timeout is sent as the aggregate's MaxTime instead.
+func (r *Repository) Aggregate(ctx context.Context, pipeline interface{}, opts ...*options.AggregateOptions) (*mongo.Cursor, error) {
+	if timeout, ok := storeStructured.ServerTimeoutFromContext(ctx); ok {
+		if deadline, ok := ctx.Deadline(); ok {
+			timeout = min(timeout, time.Until(deadline))
+		}
+		// A MaxTime of zero means no limit
+		opts = append(slices.Clip(opts), options.Aggregate().SetMaxTime(max(timeout, time.Millisecond)))
+	}
+	return r.collection.Aggregate(ctx, pipeline, opts...)
+}
+
+// A write whose context sets a server timeout runs on the server timeout client, so the server stops it by then.
+func (r *Repository) writeCollection(ctx context.Context) (context.Context, *mongo.Collection, context.CancelFunc, error) {
+	timeout, ok := storeStructured.ServerTimeoutFromContext(ctx)
+	if !ok {
+		return ctx, r.collection, func() {}, nil
+	}
+	client, err := r.serverTimeoutClient.Client()
+	if err != nil {
+		return ctx, nil, func() {}, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	return ctx, client.Database(r.collection.Database().Name()).Collection(r.collection.Name()), cancel, nil
+}
+
+func (r *Repository) InsertOne(ctx context.Context, document interface{}, opts ...*options.InsertOneOptions) (*mongo.InsertOneResult, error) {
+	ctx, collection, cancel, err := r.writeCollection(ctx)
+	defer cancel()
+	if err != nil {
+		return nil, err
+	}
+	return collection.InsertOne(ctx, document, opts...)
+}
+
+func (r *Repository) InsertMany(ctx context.Context, documents []interface{}, opts ...*options.InsertManyOptions) (*mongo.InsertManyResult, error) {
+	ctx, collection, cancel, err := r.writeCollection(ctx)
+	defer cancel()
+	if err != nil {
+		return nil, err
+	}
+	return collection.InsertMany(ctx, documents, opts...)
+}
+
+func (r *Repository) UpdateOne(ctx context.Context, filter interface{}, update interface{}, opts ...*options.UpdateOptions) (*mongo.UpdateResult, error) {
+	ctx, collection, cancel, err := r.writeCollection(ctx)
+	defer cancel()
+	if err != nil {
+		return nil, err
+	}
+	return collection.UpdateOne(ctx, filter, update, opts...)
+}
+
+func (r *Repository) UpdateMany(ctx context.Context, filter interface{}, update interface{}, opts ...*options.UpdateOptions) (*mongo.UpdateResult, error) {
+	ctx, collection, cancel, err := r.writeCollection(ctx)
+	defer cancel()
+	if err != nil {
+		return nil, err
+	}
+	return collection.UpdateMany(ctx, filter, update, opts...)
+}
+
+func (r *Repository) UpdateByID(ctx context.Context, id interface{}, update interface{}, opts ...*options.UpdateOptions) (*mongo.UpdateResult, error) {
+	ctx, collection, cancel, err := r.writeCollection(ctx)
+	defer cancel()
+	if err != nil {
+		return nil, err
+	}
+	return collection.UpdateByID(ctx, id, update, opts...)
+}
+
+func (r *Repository) ReplaceOne(ctx context.Context, filter interface{}, replacement interface{}, opts ...*options.ReplaceOptions) (*mongo.UpdateResult, error) {
+	ctx, collection, cancel, err := r.writeCollection(ctx)
+	defer cancel()
+	if err != nil {
+		return nil, err
+	}
+	return collection.ReplaceOne(ctx, filter, replacement, opts...)
+}
+
+func (r *Repository) DeleteOne(ctx context.Context, filter interface{}, opts ...*options.DeleteOptions) (*mongo.DeleteResult, error) {
+	ctx, collection, cancel, err := r.writeCollection(ctx)
+	defer cancel()
+	if err != nil {
+		return nil, err
+	}
+	return collection.DeleteOne(ctx, filter, opts...)
+}
+
+func (r *Repository) DeleteMany(ctx context.Context, filter interface{}, opts ...*options.DeleteOptions) (*mongo.DeleteResult, error) {
+	ctx, collection, cancel, err := r.writeCollection(ctx)
+	defer cancel()
+	if err != nil {
+		return nil, err
+	}
+	return collection.DeleteMany(ctx, filter, opts...)
+}
+
+func (r *Repository) BulkWrite(ctx context.Context, models []mongo.WriteModel, opts ...*options.BulkWriteOptions) (*mongo.BulkWriteResult, error) {
+	ctx, collection, cancel, err := r.writeCollection(ctx)
+	defer cancel()
+	if err != nil {
+		return nil, err
+	}
+	return collection.BulkWrite(ctx, models, opts...)
+}
+
+func (r *Repository) FindOneAndUpdate(ctx context.Context, filter interface{}, update interface{}, opts ...*options.FindOneAndUpdateOptions) *mongo.SingleResult {
+	ctx, collection, cancel, err := r.writeCollection(ctx)
+	defer cancel()
+	if err != nil {
+		return errorSingleResult(err)
+	}
+	return collection.FindOneAndUpdate(ctx, filter, update, opts...)
+}
+
+func (r *Repository) FindOneAndReplace(ctx context.Context, filter interface{}, replacement interface{}, opts ...*options.FindOneAndReplaceOptions) *mongo.SingleResult {
+	ctx, collection, cancel, err := r.writeCollection(ctx)
+	defer cancel()
+	if err != nil {
+		return errorSingleResult(err)
+	}
+	return collection.FindOneAndReplace(ctx, filter, replacement, opts...)
+}
+
+func (r *Repository) FindOneAndDelete(ctx context.Context, filter interface{}, opts ...*options.FindOneAndDeleteOptions) *mongo.SingleResult {
+	ctx, collection, cancel, err := r.writeCollection(ctx)
+	defer cancel()
+	if err != nil {
+		return errorSingleResult(err)
+	}
+	return collection.FindOneAndDelete(ctx, filter, opts...)
+}
+
+func errorSingleResult(err error) *mongo.SingleResult {
+	return mongo.NewSingleResultFromDocument(bson.D{}, err, nil)
 }
 
 func (r *Repository) CreateAllIndexes(ctx context.Context, indexes []mongo.IndexModel) error {

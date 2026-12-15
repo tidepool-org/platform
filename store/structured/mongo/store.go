@@ -19,8 +19,9 @@ var StoreModule = fx.Options(
 )
 
 type Store struct {
-	client *mongo.Client
-	config *Config
+	client              *mongo.Client
+	serverTimeoutClient *ServerTimeoutClient
+	config              *Config
 }
 
 type Status struct {
@@ -50,6 +51,10 @@ func NewStoreFromClient(c *Config, clientOptions *options.ClientOptions) (*Store
 	if err != nil {
 		return nil, errors.Wrap(err, "connection options are invalid")
 	}
+	store.serverTimeoutClient, err = NewServerTimeoutClient(clientOptions)
+	if err != nil {
+		return nil, err
+	}
 
 	return store, nil
 }
@@ -66,7 +71,10 @@ func AppendLifecycleHooksToStore(store *Store, lifecycle fx.Lifecycle) {
 }
 
 func (o *Store) GetRepository(collection string) *Repository {
-	return NewRepository(o.GetCollection(collection))
+	return &Repository{
+		collection:          o.GetCollection(collection),
+		serverTimeoutClient: o.serverTimeoutClient,
+	}
 }
 
 func (o *Store) GetCollection(collection string) *mongo.Collection {
@@ -96,11 +104,14 @@ func (o *Store) Status(ctx context.Context) *Status {
 }
 
 func (o *Store) Terminate(ctx context.Context) error {
-	if o.client == nil {
-		return nil
+	var err error
+	if o.serverTimeoutClient != nil {
+		err = errors.Append(err, o.serverTimeoutClient.Disconnect(ctx))
 	}
-
-	return o.client.Disconnect(ctx)
+	if o.client != nil {
+		err = errors.Append(err, o.client.Disconnect(ctx))
+	}
+	return err
 }
 
 func (o *Store) GetClient() *mongo.Client {

@@ -197,8 +197,19 @@ func (m *Migration) execute(ctx context.Context) error {
 		Logger:         m.Logger(),
 		UserAgent:      "consent_migration",
 	})
+	if err != nil {
+		return err
+	}
+	serverTimeoutClient, err := storeStructuredMongo.NewServerTimeoutClient(clientOptions)
+	if err != nil {
+		return err
+	}
+	consentRecordRepository, err := storeStructuredMongo.NewRepository(client.Database(consentDBName).Collection(consentRecordsCollectionName), serverTimeoutClient)
+	if err != nil {
+		return err
+	}
 	m.consentRecordRepository = consentStore.ConsentRecordRepository{
-		Repository: storeStructuredMongo.NewRepository(client.Database(consentDBName).Collection(consentRecordsCollectionName)),
+		Repository: consentRecordRepository,
 	}
 
 	m.organizationsMap = make(map[string]Organization)

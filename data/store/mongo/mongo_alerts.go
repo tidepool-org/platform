@@ -13,7 +13,9 @@ import (
 )
 
 // alertsRepo implements alerts.Repository, writing data to a MongoDB collection.
-type alertsRepo structuredmongo.Repository
+type alertsRepo struct {
+	*structuredmongo.Repository
+}
 
 // Upsert will create or update the given Config.
 func (r *alertsRepo) Upsert(ctx context.Context, conf *alerts.Config) error {
@@ -49,8 +51,7 @@ func (r *alertsRepo) Get(ctx context.Context, cfg *alerts.Config) (*alerts.Confi
 
 // EnsureIndexes to maintain index constraints.
 func (r *alertsRepo) EnsureIndexes() error {
-	repo := structuredmongo.Repository(*r)
-	return (&repo).CreateAllIndexes(context.Background(), []mongo.IndexModel{
+	return r.CreateAllIndexes(context.Background(), []mongo.IndexModel{
 		{
 			Keys: bson.D{
 				{Key: "userId", Value: 1},

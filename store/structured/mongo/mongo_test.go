@@ -2,15 +2,19 @@ package mongo_test
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/event"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/mongo/writeconcern"
 
 	"github.com/tidepool-org/platform/pointer"
+	storeStructured "github.com/tidepool-org/platform/store/structured"
 	storeStructuredMongo "github.com/tidepool-org/platform/store/structured/mongo"
 	storeStructuredMongoTest "github.com/tidepool-org/platform/store/structured/mongo/test"
 )
@@ -187,6 +191,285 @@ var _ = Describe("Mongo", Label("mongodb", "slow", "integration"), func() {
 					Entry("where operators are all empty", nil, nil, []map[string]bson.M{{"one": bson.M{}, "two": bson.M{}}}, nil),
 					Entry("where operators are partially empty", nil, nil, []map[string]bson.M{{"one": bson.M{}, "two": bson.M{"three": "four"}}}, bson.M{"two": bson.M{"three": "four"}, "$inc": bson.M{"revision": 1}}),
 				)
+			})
+		})
+
+		Context("with a store recording the commands it sends", func() {
+			var mutex sync.Mutex
+			var commands map[string][]bson.Raw
+			var clientOptions *options.ClientOptions
+			var ctx context.Context
+
+			BeforeEach(func() {
+				commands = map[string][]bson.Raw{}
+				monitor := &event.CommandMonitor{
+					Started: func(_ context.Context, started *event.CommandStartedEvent) {
+						mutex.Lock()
+						defer mutex.Unlock()
+						commands[started.CommandName] = append(commands[started.CommandName], started.Command)
+					},
+				}
+				clientOptions = options.Client().SetMonitor(monitor)
+			})
+
+			JustBeforeEach(func() {
+				var err error
+				store, err = storeStructuredMongo.NewStoreFromClient(storeStructuredMongoTest.NewConfig(), clientOptions)
+				Expect(err).ToNot(HaveOccurred())
+				repository = store.GetRepository("test")
+				ctx = context.Background()
+				_, err = repository.InsertOne(ctx, bson.M{"_id": "existing", "count": 0})
+				Expect(err).ToNot(HaveOccurred())
+				mutex.Lock()
+				defer mutex.Unlock()
+				commands = map[string][]bson.Raw{}
+			})
+
+			AfterEach(func() {
+				Expect(repository.Drop(context.Background())).To(Succeed())
+				Expect(store.Terminate(context.Background())).To(Succeed())
+			})
+
+			// maxTimesMS is the maxTimeMS of each command sent by name, or nil where a command was sent without one
+			maxTimesMS := func(commandName string) []any {
+				mutex.Lock()
+				defer mutex.Unlock()
+				var maxTimes []any
+				for _, command := range commands[commandName] {
+					if value, err := command.LookupErr("maxTimeMS"); err == nil {
+						maxTimes = append(maxTimes, value.AsInt64())
+					} else {
+						maxTimes = append(maxTimes, nil)
+					}
+				}
+				return maxTimes
+			}
+
+			writes := []TableEntry{
+				Entry("InsertOne", "insert", func(ctx context.Context) error {
+					_, err := repository.InsertOne(ctx, bson.M{"count": 1})
+					return err
+				}),
+				Entry("InsertMany", "insert", func(ctx context.Context) error {
+					_, err := repository.InsertMany(ctx, []any{bson.M{"count": 1}, bson.M{"count": 2}})
+					return err
+				}),
+				Entry("UpdateOne", "update", func(ctx context.Context) error {
+					_, err := repository.UpdateOne(ctx, bson.M{"_id": "existing"}, bson.M{"$inc": bson.M{"count": 1}})
+					return err
+				}),
+				Entry("UpdateMany", "update", func(ctx context.Context) error {
+					_, err := repository.UpdateMany(ctx, bson.M{}, bson.M{"$inc": bson.M{"count": 1}})
+					return err
+				}),
+				Entry("UpdateByID", "update", func(ctx context.Context) error {
+					_, err := repository.UpdateByID(ctx, "existing", bson.M{"$inc": bson.M{"count": 1}})
+					return err
+				}),
+				Entry("ReplaceOne", "update", func(ctx context.Context) error {
+					_, err := repository.ReplaceOne(ctx, bson.M{"_id": "existing"}, bson.M{"count": 9})
+					return err
+				}),
+				Entry("DeleteOne", "delete", func(ctx context.Context) error {
+					_, err := repository.DeleteOne(ctx, bson.M{"_id": "existing"})
+					return err
+				}),
+				Entry("DeleteMany", "delete", func(ctx context.Context) error {
+					_, err := repository.DeleteMany(ctx, bson.M{})
+					return err
+				}),
+				Entry("BulkWrite", "insert", func(ctx context.Context) error {
+					_, err := repository.BulkWrite(ctx, []mongo.WriteModel{mongo.NewInsertOneModel().SetDocument(bson.M{"count": 1})})
+					return err
+				}),
+				Entry("FindOneAndUpdate", "findAndModify", func(ctx context.Context) error {
+					return repository.FindOneAndUpdate(ctx, bson.M{"_id": "existing"}, bson.M{"$inc": bson.M{"count": 1}}).Err()
+				}),
+				Entry("FindOneAndReplace", "findAndModify", func(ctx context.Context) error {
+					return repository.FindOneAndReplace(ctx, bson.M{"_id": "existing"}, bson.M{"count": 9}).Err()
+				}),
+				Entry("FindOneAndDelete", "findAndModify", func(ctx context.Context) error {
+					return repository.FindOneAndDelete(ctx, bson.M{"_id": "existing"}).Err()
+				}),
+			}
+
+			DescribeTable("sends a write without maxTimeMS when the context has no server timeout",
+				func(commandName string, write func(ctx context.Context) error) {
+					Expect(write(ctx)).To(Succeed())
+					Expect(maxTimesMS(commandName)).To(HaveExactElements(BeNil()))
+				},
+				writes,
+			)
+
+			DescribeTable("sends a write with a maxTimeMS within the server timeout",
+				func(commandName string, write func(ctx context.Context) error) {
+					Expect(write(storeStructured.NewContextWithServerTimeout(ctx, 5*time.Second))).To(Succeed())
+					Expect(maxTimesMS(commandName)).To(HaveExactElements(SatisfyAll(BeNumerically(">", 4000), BeNumerically("<=", 5000))))
+				},
+				writes,
+			)
+
+			It("sends a write with a maxTimeMS within the deadline of the context when sooner than the server timeout", func() {
+				ctx, cancel := context.WithTimeout(storeStructured.NewContextWithServerTimeout(ctx, time.Minute), 5*time.Second)
+				defer cancel()
+				_, err := repository.InsertOne(ctx, bson.M{"count": 1})
+				Expect(err).ToNot(HaveOccurred())
+				Expect(maxTimesMS("insert")).To(HaveExactElements(SatisfyAll(BeNumerically(">", 4000), BeNumerically("<=", 5000))))
+			})
+
+			It("sends a read without maxTimeMS when the context has a server timeout", func() {
+				Expect(repository.FindOne(storeStructured.NewContextWithServerTimeout(ctx, 5*time.Second), bson.M{"_id": "existing"}).Err()).To(Succeed())
+				Expect(maxTimesMS("find")).To(HaveExactElements(BeNil()))
+			})
+
+			It("has the server stop a write that runs past the server timeout", func() {
+				_, err := repository.UpdateOne(storeStructured.NewContextWithServerTimeout(ctx, 200*time.Millisecond),
+					bson.M{"_id": "existing", "$where": "sleep(1000) || true"}, bson.M{"$inc": bson.M{"count": 1}})
+				Expect(mongo.IsTimeout(err)).To(BeTrue())
+				time.Sleep(time.Second)
+				var document bson.M
+				Expect(repository.FindOne(ctx, bson.M{"_id": "existing"}).Decode(&document)).To(Succeed())
+				Expect(document).To(HaveKeyWithValue("count", BeNumerically("==", 0)))
+			})
+
+			Context("Aggregate", func() {
+				var merged *storeStructuredMongo.Repository
+
+				// mergePipeline copies the existing document to another collection, sleeping first when slow
+				mergePipeline := func(slow bool) bson.A {
+					pipeline := bson.A{bson.M{"$match": bson.M{"_id": "existing"}}}
+					if slow {
+						pipeline = append(pipeline, bson.M{"$match": bson.M{"$expr": bson.M{"$function": bson.M{
+							"body": "function() { sleep(1000); return true; }", "args": bson.A{}, "lang": "js",
+						}}}})
+					}
+					return append(pipeline, bson.M{"$merge": bson.M{"into": merged.Name()}})
+				}
+
+				JustBeforeEach(func() {
+					merged = store.GetRepository("test_merged")
+				})
+
+				AfterEach(func() {
+					Expect(merged.Drop(context.Background())).To(Succeed())
+				})
+
+				It("sends an aggregate without maxTimeMS when the context has no server timeout", func() {
+					_, err := repository.Aggregate(ctx, mergePipeline(false))
+					Expect(err).ToNot(HaveOccurred())
+					Expect(maxTimesMS("aggregate")).To(HaveExactElements(BeNil()))
+				})
+
+				It("sends an aggregate with a maxTimeMS within the server timeout", func() {
+					_, err := repository.Aggregate(storeStructured.NewContextWithServerTimeout(ctx, 5*time.Second), mergePipeline(false))
+					Expect(err).ToNot(HaveOccurred())
+					Expect(maxTimesMS("aggregate")).To(HaveExactElements(SatisfyAll(BeNumerically(">", 4000), BeNumerically("<=", 5000))))
+					Expect(merged.CountDocuments(ctx, bson.M{})).To(BeEquivalentTo(1))
+				})
+
+				It("sends an aggregate with a maxTimeMS within the deadline of the context when sooner than the server timeout", func() {
+					ctx, cancel := context.WithTimeout(storeStructured.NewContextWithServerTimeout(ctx, time.Minute), 5*time.Second)
+					defer cancel()
+					_, err := repository.Aggregate(ctx, mergePipeline(false))
+					Expect(err).ToNot(HaveOccurred())
+					Expect(maxTimesMS("aggregate")).To(HaveExactElements(SatisfyAll(BeNumerically(">", 4000), BeNumerically("<=", 5000))))
+				})
+
+				It("keeps a maxTimeMS the caller set when the context has no server timeout", func() {
+					_, err := repository.Aggregate(ctx, mergePipeline(false), options.Aggregate().SetMaxTime(7*time.Second))
+					Expect(err).ToNot(HaveOccurred())
+					Expect(maxTimesMS("aggregate")).To(HaveExactElements(BeNumerically("==", 7000)))
+				})
+
+				It("has the server stop an aggregate that runs past the server timeout, before it merges", func() {
+					_, err := repository.Aggregate(storeStructured.NewContextWithServerTimeout(ctx, 200*time.Millisecond), mergePipeline(true))
+					Expect(mongo.IsTimeout(err)).To(BeTrue())
+					time.Sleep(time.Second)
+					Expect(merged.CountDocuments(ctx, bson.M{})).To(BeZero())
+				})
+			})
+
+			Context("NewRepository", func() {
+				var serverTimeoutClient *storeStructuredMongo.ServerTimeoutClient
+
+				BeforeEach(func() {
+					var err error
+					serverTimeoutClient, err = storeStructuredMongo.NewServerTimeoutClient(clientOptions)
+					Expect(err).ToNot(HaveOccurred())
+				})
+
+				AfterEach(func() {
+					Expect(serverTimeoutClient.Disconnect(context.Background())).To(Succeed())
+				})
+
+				It("returns an error when the collection is missing", func() {
+					repository, err := storeStructuredMongo.NewRepository(nil, serverTimeoutClient)
+					Expect(err).To(MatchError("collection is missing"))
+					Expect(repository).To(BeNil())
+				})
+
+				It("returns an error when the server timeout client is missing", func() {
+					repository, err := storeStructuredMongo.NewRepository(store.GetCollection("test"), nil)
+					Expect(err).To(MatchError("server timeout client is missing"))
+					Expect(repository).To(BeNil())
+				})
+
+				It("returns a repository that sends a write with a maxTimeMS within the server timeout", func() {
+					repository, err := storeStructuredMongo.NewRepository(store.GetCollection("test"), serverTimeoutClient)
+					Expect(err).ToNot(HaveOccurred())
+					_, err = repository.InsertOne(storeStructured.NewContextWithServerTimeout(ctx, 5*time.Second), bson.M{"count": 1})
+					Expect(err).ToNot(HaveOccurred())
+					Expect(maxTimesMS("insert")).To(HaveExactElements(SatisfyAll(BeNumerically(">", 4000), BeNumerically("<=", 5000))))
+				})
+			})
+
+			Context("with socket and write concern timeouts on the client", func() {
+				BeforeEach(func() {
+					writeConcern := writeconcern.Majority()
+					writeConcern.WTimeout = 5 * time.Second
+					clientOptions.SetWriteConcern(writeConcern).SetSocketTimeout(time.Second)
+				})
+
+				// writeConcerns is the write concern of each command sent by name
+				writeConcerns := func(commandName string) []bson.M {
+					mutex.Lock()
+					defer mutex.Unlock()
+					var concerns []bson.M
+					for _, command := range commands[commandName] {
+						var concern bson.M
+						Expect(command.Lookup("writeConcern").Unmarshal(&concern)).To(Succeed())
+						concerns = append(concerns, concern)
+					}
+					return concerns
+				}
+
+				// slowUpdate updates the existing document in about 2 seconds, past the socket timeout
+				slowUpdate := func(ctx context.Context) error {
+					_, err := repository.UpdateOne(ctx, bson.M{"_id": "existing", "$where": "sleep(2000) || true"}, bson.M{"$inc": bson.M{"count": 1}})
+					return err
+				}
+
+				It("keeps the write concern timeout on a write without a server timeout", func() {
+					_, err := repository.InsertOne(ctx, bson.M{"count": 1})
+					Expect(err).ToNot(HaveOccurred())
+					Expect(writeConcerns("insert")).To(HaveExactElements(Equal(bson.M{"w": "majority", "wtimeout": int64(5000)})))
+				})
+
+				It("drops the write concern timeout, keeping the rest of the write concern, on a write with a server timeout", func() {
+					_, err := repository.InsertOne(storeStructured.NewContextWithServerTimeout(ctx, 5*time.Second), bson.M{"count": 1})
+					Expect(err).ToNot(HaveOccurred())
+					Expect(writeConcerns("insert")).To(HaveExactElements(Equal(bson.M{"w": "majority"})))
+				})
+
+				It("keeps the socket timeout on a write without a server timeout", func() {
+					Expect(mongo.IsTimeout(slowUpdate(ctx))).To(BeTrue())
+					// The server finishes the update the client gave up on before the collection can be dropped
+					time.Sleep(2500 * time.Millisecond)
+				})
+
+				It("drops the socket timeout on a write with a server timeout", func() {
+					Expect(slowUpdate(storeStructured.NewContextWithServerTimeout(ctx, 5*time.Second))).To(Succeed())
+				})
 			})
 		})
 	})
