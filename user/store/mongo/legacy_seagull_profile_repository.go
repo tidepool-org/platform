@@ -94,9 +94,10 @@ func (p *LegacySeagullProfileRepository) FindLegacyUserProfile(ctx context.Conte
 	var email string
 	if err != nil && !errors.Is(err, user.ErrUserNotFound) {
 		return nil, err
-	} else if err == nil && usr != nil {
-		email = usr.Email()
+	} else if errors.Is(err, user.ErrUserNotFound) {
+		return nil, user.ErrUserProfileNotFound
 	}
+	email = usr.Email()
 
 	return doc.ToLegacyProfile(email)
 }
