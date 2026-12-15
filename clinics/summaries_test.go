@@ -147,7 +147,7 @@ var _ = Describe("NewPatientSummary", func() {
 			Expect(exported.Max).To(Equal(19.1))
 		})
 
-		It("reports the time-in-range percentages of a single day only above 70 percent use", func() {
+		It("reports single day time-in-range percentages only at 70 percent use", func() {
 			exported := clinics.NewPatientSummary(cgm, nil).CgmStats.Periods["1d"]
 			Expect(exported.HasTimeInTargetPercent).To(BeTrue())
 			Expect(exported.TimeInTargetPercent).To(PointTo(Equal(0.6)))
@@ -157,6 +157,22 @@ var _ = Describe("NewPatientSummary", func() {
 			Expect(exported.HasTimeInTargetPercent).To(BeFalse())
 			Expect(exported.TimeInTargetPercent).To(BeNil())
 		})
+
+		// TIDE rounds use half to even before comparing it with 70%, so a day displayed as
+		// 70% use must report the percentages the TIDE categories filter on. A day is 1440
+		// minutes, so 1001 minutes is the least use that rounds to 70%.
+		DescribeTable("rounds single day use to a whole percent before comparing it",
+			func(minutes int, expected bool) {
+				period.Total.Percent = float64(minutes) / 1440
+				exported := clinics.NewPatientSummary(cgm, nil).CgmStats.Periods["1d"]
+				Expect(exported.HasTimeInTargetPercent).To(Equal(expected))
+				Expect(exported.TimeInTargetPercent != nil).To(Equal(expected))
+			},
+			Entry("69.4% use", 1000, false),
+			Entry("69.5% use", 1001, true),
+			Entry("69.8% use", 1005, true),
+			Entry("exactly 70% use", 1008, true),
+		)
 
 		It("reports the time-in-range percentages of a longer period only above a day of use", func() {
 			cgm.Periods = &types.CGMPeriods{GlucosePeriods: types.GlucosePeriods{"7d": period}}
@@ -195,6 +211,19 @@ var _ = Describe("NewPatientSummary", func() {
 			exported = clinics.NewPatientSummary(cgm, nil).CgmStats.Periods["1d"]
 			Expect(exported.TimeInTargetPercentDelta).To(BeNil())
 			Expect(exported.GlucoseManagementIndicatorDelta).To(BeNil())
+		})
+
+		It("rounds the previous single day's use before reporting deltas", func() {
+			// previous use is 0.8 - (0.8 - 1005/1440) = 1005/1440, about 69.8%
+			period.Delta.Total.Percent = 0.8 - 1005.0/1440
+			exported := clinics.NewPatientSummary(cgm, nil).CgmStats.Periods["1d"]
+			Expect(exported.TimeInTargetPercentDelta).To(PointTo(Equal(0.02)))
+			Expect(exported.GlucoseManagementIndicatorDelta).To(BeNil())
+
+			// previous use is 1000/1440, about 69.4%
+			period.Delta.Total.Percent = 0.8 - 1000.0/1440
+			exported = clinics.NewPatientSummary(cgm, nil).CgmStats.Periods["1d"]
+			Expect(exported.TimeInTargetPercentDelta).To(BeNil())
 		})
 
 		It("reports no percentages without records", func() {
