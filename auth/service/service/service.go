@@ -755,7 +755,7 @@ func (s *Service) initializeProviders() error {
 		return errors.Wrap(err, "unable to load tandem client config")
 	}
 	tandemProviderDependencies := tandemProvider.ProviderDependencies{
-		ConfigReporter:        configReporter,
+		ConfigReporter:        configReporter.WithScopes(tandem.ProviderName),
 		ClientConfig:          tandemClientConfig,
 		ProviderSessionClient: s.AuthClient(),
 		DataSourceClient:      s.DataSourceClient(),

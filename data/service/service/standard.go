@@ -716,7 +716,7 @@ func (s *Standard) initializeTandemClient() error {
 		return errors.Wrap(err, "unable to create tandem jwks")
 	}
 	tandemProviderDependencies := tandemProvider.ProviderDependencies{
-		ConfigReporter:        s.ConfigReporter().WithScopes("provider"),
+		ConfigReporter:        s.ConfigReporter().WithScopes("provider", tandem.ProviderName),
 		ClientConfig:          cfg,
 		ProviderSessionClient: s.AuthClient(),
 		DataSourceClient:      s.dataSourceClient,
