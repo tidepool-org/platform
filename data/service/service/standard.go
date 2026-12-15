@@ -767,7 +767,8 @@ func (s *Standard) initializeTandemClient() error {
 	return nil
 }
 
-// initializeTandemCloudDriversClient creates the client only where the cloud-drivers service is deployed.
+// initializeTandemCloudDriversClient requires the cloud-drivers address wherever Tandem is enabled, as Tandem data is
+// converted only by cloud-drivers.
 func (s *Standard) initializeTandemCloudDriversClient() error {
 	if s.tandemClient == nil {
 		return nil
@@ -781,8 +782,7 @@ func (s *Standard) initializeTandemCloudDriversClient() error {
 		return errors.Wrap(err, "unable to load tandem cloud drivers client config")
 	}
 	if cfg.Address == "" {
-		s.Logger().Warn("Tandem cloud drivers client address is missing, pump logs will not be processed")
-		return nil
+		return errors.New("tandem cloud drivers client address is missing")
 	}
 
 	s.Logger().Debug("Creating tandem cloud drivers client")
