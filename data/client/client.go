@@ -176,17 +176,24 @@ func (c *ClientImpl) GetContinuousSummary(ctx context.Context, userId string) (*
 	return summary, nil
 }
 
-func (c *ClientImpl) UpdateDataSet(ctx context.Context, id string, update *data.DataSetUpdate) (*data.DataSet, error) {
+func (c *ClientImpl) UpdateDataSet(ctx context.Context, id string, condition *request.Condition, update *data.DataSetUpdate) (*data.DataSet, error) {
 	if ctx == nil {
 		return nil, errors.New("context is missing")
 	}
 	if id == "" {
 		return nil, errors.New("id is missing")
 	}
+	if condition == nil {
+		condition = request.NewCondition()
+	} else if err := structureValidator.New(log.LoggerFromContext(ctx)).Validate(condition); err != nil {
+		return nil, errors.Wrap(err, "condition is invalid")
+	}
 	if update == nil {
 		return nil, errors.New("update is missing")
 	} else if err := structureValidator.New(log.LoggerFromContext(ctx)).Validate(update); err != nil {
 		return nil, errors.Wrap(err, "update is invalid")
+	} else if update.Metadata != nil { // Not sent over HTTP
+		return nil, errors.New("update with metadata is not supported")
 	}
 
 	url := c.client.ConstructURL("v1", "data_sets", id)
@@ -195,7 +202,7 @@ func (c *ClientImpl) UpdateDataSet(ctx context.Context, id string, update *data.
 		Errors []*service.Error `json:"errors,omitempty"`
 		Meta   *interface{}     `json:"meta,omitempty"`
 	}{} // TODO: Remove response wrapper once service is updated
-	if err := c.client.RequestData(ctx, http.MethodPut, url, nil, update, &response); err != nil {
+	if err := c.client.RequestData(ctx, http.MethodPut, url, []request.RequestMutator{condition}, update, &response); err != nil {
 		if request.IsErrorResourceNotFound(err) {
 			return nil, nil
 		}

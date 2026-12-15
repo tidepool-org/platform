@@ -87,11 +87,44 @@ func (s *SelectorOrigin) NewerThan(other *SelectorOrigin) bool {
 	}
 }
 
+// SelectorProvenance selects every datum with a revision of the provenance: everything its raw data record created
+// or changed. It is built by internal callers only and is not parsed from a request.
+type SelectorProvenance struct {
+	DataRaw *SelectorDataRaw `json:"dataRaw,omitempty" bson:"dataRaw,omitempty"`
+}
+
+func (s *SelectorProvenance) Validate(validator structure.Validator) {
+	if s.DataRaw != nil {
+		s.DataRaw.Validate(validator.WithReference("dataRaw"))
+	} else {
+		validator.WithReference("dataRaw").ReportError(structureValidator.ErrorValueNotExists())
+	}
+}
+
+func (s *SelectorProvenance) Matches(other *SelectorProvenance) bool {
+	return s != nil && other != nil && s.DataRaw.Matches(other.DataRaw)
+}
+
+type SelectorDataRaw struct {
+	ID *string `json:"id,omitempty" bson:"id,omitempty"`
+}
+
+func (s *SelectorDataRaw) Validate(validator structure.Validator) {
+	validator.String("id", s.ID).Exists().NotEmpty()
+}
+
+func (s *SelectorDataRaw) Matches(other *SelectorDataRaw) bool {
+	return s != nil && other != nil && s.ID != nil && other.ID != nil && *s.ID == *other.ID
+}
+
 type Selector struct {
 	ID           *string               `json:"id,omitempty" bson:"id,omitempty"`
 	Time         *time.Time            `json:"time,omitempty" bson:"time,omitempty"` // Inclusive, currently NOT used in database query
 	Deduplicator *SelectorDeduplicator `json:"deduplicator,omitempty" bson:"_deduplicator,omitempty"`
 	Origin       *SelectorOrigin       `json:"origin,omitempty" bson:"origin,omitempty"`
+	Provenance   *SelectorProvenance   `json:"provenance,omitempty" bson:"provenance,omitempty"`
+	// Revision selects the datum only at that revision; zero also matches a datum without one.
+	Revision *int `json:"revision,omitempty" bson:"revision,omitempty"`
 }
 
 func ParseSelector(parser structure.ObjectParser) *Selector {
@@ -112,6 +145,7 @@ func (s *Selector) Parse(parser structure.ObjectParser) {
 	s.Time = parser.Time("time", TimeFormat)
 	s.Deduplicator = ParseSelectorDeduplicator(parser.WithReferenceObjectParser("deduplicator"))
 	s.Origin = ParseSelectorOrigin(parser.WithReferenceObjectParser("origin"))
+	s.Revision = parser.Int("revision")
 }
 
 func (s *Selector) Validate(validator structure.Validator) {
@@ -123,16 +157,28 @@ func (s *Selector) Validate(validator structure.Validator) {
 		if s.Origin != nil {
 			validator.WithReference("origin").ReportError(structureValidator.ErrorValueExists())
 		}
+		if s.Provenance != nil {
+			validator.WithReference("provenance").ReportError(structureValidator.ErrorValueExists())
+		}
 	} else if s.Deduplicator != nil {
 		s.Deduplicator.Validate(validator.WithReference("deduplicator"))
 		if s.Origin != nil {
 			validator.WithReference("origin").ReportError(structureValidator.ErrorValueExists())
 		}
+		if s.Provenance != nil {
+			validator.WithReference("provenance").ReportError(structureValidator.ErrorValueExists())
+		}
 	} else if s.Origin != nil {
 		s.Origin.Validate(validator.WithReference("origin"))
+		if s.Provenance != nil {
+			validator.WithReference("provenance").ReportError(structureValidator.ErrorValueExists())
+		}
+	} else if s.Provenance != nil {
+		s.Provenance.Validate(validator.WithReference("provenance"))
 	} else {
-		validator.ReportError(structureValidator.ErrorValuesNotExistForOne("id", "deduplicator", "origin"))
+		validator.ReportError(structureValidator.ErrorValuesNotExistForOne("id", "deduplicator", "origin", "provenance"))
 	}
+	validator.Int("revision", s.Revision).GreaterThanOrEqualTo(0)
 
 	if timeValidator := validator.Time("time", s.Time); s.ID != nil {
 		timeValidator.NotZero()
@@ -150,6 +196,8 @@ func (s *Selector) Matches(other *Selector) bool {
 		return other.Deduplicator != nil && s.Deduplicator.Matches(other.Deduplicator)
 	} else if s.Origin != nil { // If origin matters, then must match
 		return other.Origin != nil && s.Origin.Matches(other.Origin)
+	} else if s.Provenance != nil { // If provenance matters, then must match
+		return s.Provenance.Matches(other.Provenance)
 	} else {
 		return false
 	}

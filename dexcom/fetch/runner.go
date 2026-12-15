@@ -55,7 +55,7 @@ type AuthClient interface {
 type DataClient interface {
 	CreateUserDataSet(ctx context.Context, userID string, create *data.DataSetCreate) (*data.DataSet, error)
 	GetDataSet(ctx context.Context, id string) (*data.DataSet, error)
-	UpdateDataSet(ctx context.Context, id string, update *data.DataSetUpdate) (*data.DataSet, error)
+	UpdateDataSet(ctx context.Context, id string, condition *request.Condition, update *data.DataSetUpdate) (*data.DataSet, error)
 
 	CreateDataSetsData(ctx context.Context, dataSetID string, datumArray []data.Datum) error
 }
@@ -496,7 +496,7 @@ func (t *TaskRunner) updateDataSet(update *data.DataSetUpdate) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(t.context), 10*time.Second)
 	defer cancel()
 
-	dataSet, err := t.DataClient().UpdateDataSet(ctx, *t.dataSet.UploadID, update)
+	dataSet, err := t.DataClient().UpdateDataSet(ctx, *t.dataSet.UploadID, nil, update)
 	if err != nil {
 		return ErrorResourceFailureError(errors.WithMeta(errors.Wrap(err, "unable to update data set"), update))
 	} else if dataSet == nil {
