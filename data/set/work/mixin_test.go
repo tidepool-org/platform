@@ -18,6 +18,7 @@ import (
 	"github.com/tidepool-org/platform/log"
 	logTest "github.com/tidepool-org/platform/log/test"
 	"github.com/tidepool-org/platform/pointer"
+	"github.com/tidepool-org/platform/request"
 	structureParser "github.com/tidepool-org/platform/structure/parser"
 	structureValidator "github.com/tidepool-org/platform/structure/validator"
 	"github.com/tidepool-org/platform/test"
@@ -362,11 +363,13 @@ var _ = Describe("mixin", func() {
 				Context("with an existing data set", func() {
 					var dataSt *data.DataSet
 					var dataStUpdate *data.DataSetUpdate
+					var condition *request.Condition
 
 					BeforeEach(func() {
 						dataSt = dataTest.RandomDataSet(test.AllowOptionals())
 						Expect(mixin.SetDataSet(dataSt)).To(BeNil())
 						dataStUpdate = dataTest.RandomDataSetUpdate(test.AllowOptionals())
+						condition = request.NewConditionWithRevision(pointer.From(dataSt.Revision))
 					})
 
 					It("returns failed process result when data set id is missing", func() {
@@ -376,18 +379,37 @@ var _ = Describe("mixin", func() {
 
 					It("returns failing process result when the client returns an error", func() {
 						testErr := errorsTest.RandomError()
-						mockDataSetClient.EXPECT().UpdateDataSet(gomock.Not(gomock.Nil()), *dataSt.ID, nil, dataStUpdate).Return(nil, testErr)
+						mockDataSetClient.EXPECT().UpdateDataSet(gomock.Not(gomock.Nil()), *dataSt.ID, condition, dataStUpdate).Return(nil, testErr)
 						Expect(mixin.UpdateDataSet(dataStUpdate)).To(workTest.MatchFailingProcessResultError(MatchError(errors.Wrap(testErr, "unable to update data set").Error())))
 					})
 
-					It("returns failed process result when the client returns a nil data set", func() {
-						mockDataSetClient.EXPECT().UpdateDataSet(gomock.Not(gomock.Nil()), *dataSt.ID, nil, dataStUpdate).Return(nil, nil)
-						Expect(mixin.UpdateDataSet(dataStUpdate)).To(workTest.MatchFailedProcessResultError(MatchError("data set is missing")))
+					Context("when the client updates no data set", func() {
+						BeforeEach(func() {
+							mockDataSetClient.EXPECT().UpdateDataSet(gomock.Not(gomock.Nil()), *dataSt.ID, condition, dataStUpdate).Return(nil, nil)
+						})
+
+						It("returns failing process result when getting the data set returns an error", func() {
+							testErr := errorsTest.RandomError()
+							mockDataSetClient.EXPECT().GetDataSet(gomock.Not(gomock.Nil()), *dataSt.ID).Return(nil, testErr)
+							Expect(mixin.UpdateDataSet(dataStUpdate)).To(workTest.MatchFailingProcessResultError(MatchError(errors.Wrap(testErr, "unable to get data set").Error())))
+						})
+
+						It("returns failed process result when the data set is missing", func() {
+							mockDataSetClient.EXPECT().GetDataSet(gomock.Not(gomock.Nil()), *dataSt.ID).Return(nil, nil)
+							Expect(mixin.UpdateDataSet(dataStUpdate)).To(workTest.MatchFailedProcessResultError(MatchError("data set is missing")))
+						})
+
+						It("returns failing process result with a conflict when the data set exists", func() {
+							mockDataSetClient.EXPECT().GetDataSet(gomock.Not(gomock.Nil()), *dataSt.ID).Return(dataSt, nil)
+							result := mixin.UpdateDataSet(dataStUpdate)
+							Expect(result).To(workTest.MatchFailingProcessResultError(MatchError(errors.Wrap(data.ErrorDataSetUpdateConflict(), "unable to update data set").Error())))
+							Expect(data.IsErrorDataSetUpdateConflict(result.FailingUpdate.FailingError.Error)).To(BeTrue())
+						})
 					})
 
 					It("updates the data set and returns nil on success", func() {
 						updatedDataSet := dataTest.RandomDataSet(test.AllowOptionals())
-						mockDataSetClient.EXPECT().UpdateDataSet(gomock.Not(gomock.Nil()), *dataSt.ID, nil, dataStUpdate).Return(updatedDataSet, nil)
+						mockDataSetClient.EXPECT().UpdateDataSet(gomock.Not(gomock.Nil()), *dataSt.ID, condition, dataStUpdate).Return(updatedDataSet, nil)
 						Expect(mixin.UpdateDataSet(dataStUpdate)).To(BeNil())
 						Expect(mixin.DataSet()).To(Equal(updatedDataSet))
 					})
