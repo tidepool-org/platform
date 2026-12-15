@@ -44,6 +44,7 @@ var _ = Describe("Pump", func() {
 			Expect(datum.BloodGlucoseTargetSchedule).To(BeNil())
 			Expect(datum.BloodGlucoseTargetSchedules).To(BeNil())
 			Expect(datum.Bolus).To(BeNil())
+			Expect(datum.Boluses).To(BeNil())
 			Expect(datum.CarbohydrateRatioSchedule).To(BeNil())
 			Expect(datum.CarbohydrateRatioSchedules).To(BeNil())
 			Expect(datum.Display).To(BeNil())
@@ -58,6 +59,7 @@ var _ = Describe("Pump", func() {
 			Expect(datum.Name).To(BeNil())
 			Expect(datum.OverridePresets).To(BeNil())
 			Expect(datum.ScheduleTimeZoneOffset).To(BeNil())
+			Expect(datum.SleepSchedules).To(BeNil())
 			Expect(datum.SerialNumber).To(BeNil())
 			Expect(datum.SoftwareVersion).To(BeNil())
 			Expect(datum.Units).To(BeNil())
@@ -289,6 +291,27 @@ var _ = Describe("Pump", func() {
 				Entry("bolus valid",
 					pointer.FromString("mmol/L"),
 					func(datum *pump.Pump, unitsBloodGlucose *string) { datum.Bolus = pumpTest.NewBolus() },
+				),
+				Entry("bolus and boluses",
+					pointer.FromString("mmol/L"),
+					func(datum *pump.Pump, unitsBloodGlucose *string) { datum.Boluses = pumpTest.NewBolusMap(1) },
+					errorsTest.WithPointerSourceAndMeta(structureValidator.ErrorValueExists(), "/boluses", pumpTest.NewMeta()),
+				),
+				Entry("boluses invalid",
+					pointer.FromString("mmol/L"),
+					func(datum *pump.Pump, unitsBloodGlucose *string) {
+						datum.Bolus = nil
+						datum.Boluses = pumpTest.NewBolusMap(2)
+						datum.Boluses.Get(pumpTest.BolusName(1)).Extended.Enabled = nil
+					},
+					errorsTest.WithPointerSourceAndMeta(structureValidator.ErrorValueNotExists(), "/boluses/"+pumpTest.BolusName(1)+"/extended/enabled", pumpTest.NewMeta()),
+				),
+				Entry("boluses valid",
+					pointer.FromString("mmol/L"),
+					func(datum *pump.Pump, unitsBloodGlucose *string) {
+						datum.Bolus = nil
+						datum.Boluses = pumpTest.NewBolusMap(3)
+					},
 				),
 				Entry("carbohydrate ratio schedule and carbohydrate ratio schedules missing",
 					pointer.FromString("mmol/L"),
@@ -618,6 +641,24 @@ var _ = Describe("Pump", func() {
 					},
 					errorsTest.WithPointerSourceAndMeta(structureValidator.ErrorLengthNotLessThanOrEqualTo(101, 100), "/serialNumber", pumpTest.NewMeta()),
 				),
+				Entry("sleep schedules empty",
+					pointer.FromString("mmol/L"),
+					func(datum *pump.Pump, unitsBloodGlucose *string) { datum.SleepSchedules = pump.NewSleepScheduleMap() },
+				),
+				Entry("sleep schedules invalid",
+					pointer.FromString("mmol/L"),
+					func(datum *pump.Pump, unitsBloodGlucose *string) {
+						datum.SleepSchedules = pumpTest.RandomSleepScheduleMap(2)
+						datum.SleepSchedules.Get(pumpTest.SleepScheduleName(1)).End = pointer.FromInt(pump.SleepSchedulesMidnightOffsetMaximum + 1)
+					},
+					errorsTest.WithPointerSourceAndMeta(structureValidator.ErrorValueNotInRange(pump.SleepSchedulesMidnightOffsetMaximum+1, pump.SleepSchedulesMidnightOffsetMinimum, pump.SleepSchedulesMidnightOffsetMaximum), "/sleepSchedules/"+pumpTest.SleepScheduleName(1)+"/end", pumpTest.NewMeta()),
+				),
+				Entry("sleep schedules valid",
+					pointer.FromString("mmol/L"),
+					func(datum *pump.Pump, unitsBloodGlucose *string) {
+						datum.SleepSchedules = pumpTest.RandomSleepScheduleMap(3)
+					},
+				),
 				Entry("software version missing",
 					pointer.FromString("mmol/L"),
 					func(datum *pump.Pump, units *string) { datum.SoftwareVersion = nil },
@@ -746,6 +787,17 @@ var _ = Describe("Pump", func() {
 					func(datum *pump.Pump, unitsBloodGlucose *string) {},
 					func(datum *pump.Pump, expectedDatum *pump.Pump, unitsBloodGlucose *string) {
 						sort.Strings(*expectedDatum.Manufacturers)
+					},
+				),
+				Entry("modifies the datum; sleep schedule days",
+					pointer.FromString("mmol/L"),
+					func(datum *pump.Pump, unitsBloodGlucose *string) {
+						datum.SleepSchedules = pumpTest.RandomSleepScheduleMap(1)
+						datum.SleepSchedules.Get(pumpTest.SleepScheduleName(0)).Days = pointer.FromStringArray([]string{"Saturday", "Monday"})
+					},
+					func(datum *pump.Pump, expectedDatum *pump.Pump, unitsBloodGlucose *string) {
+						sort.Strings(*expectedDatum.Manufacturers)
+						expectedDatum.SleepSchedules.Get(pumpTest.SleepScheduleName(0)).Days = pointer.FromStringArray([]string{"Monday", "Saturday"})
 					},
 				),
 				Entry("modifies the datum; units missing",
