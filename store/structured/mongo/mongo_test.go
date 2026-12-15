@@ -335,16 +335,7 @@ var _ = Describe("Mongo", Label("mongodb", "slow", "integration"), func() {
 			Context("Aggregate", func() {
 				var merged *storeStructuredMongo.Repository
 
-				// mergePipeline copies the existing document to another collection, sleeping first when slow
-				mergePipeline := func(slow bool) bson.A {
-					pipeline := bson.A{bson.M{"$match": bson.M{"_id": "existing"}}}
-					if slow {
-						pipeline = append(pipeline, bson.M{"$match": bson.M{"$expr": bson.M{"$function": bson.M{
-							"body": "function() { sleep(1000); return true; }", "args": bson.A{}, "lang": "js",
-						}}}})
-					}
-					return append(pipeline, bson.M{"$merge": bson.M{"into": merged.Name()}})
-				}
+				match := bson.M{"$match": bson.M{"_id": "existing"}}
 
 				JustBeforeEach(func() {
 					merged = store.GetRepository("test_merged")
@@ -354,39 +345,45 @@ var _ = Describe("Mongo", Label("mongodb", "slow", "integration"), func() {
 					Expect(merged.Drop(context.Background())).To(Succeed())
 				})
 
-				It("sends an aggregate without maxTimeMS when the context has no server timeout", func() {
-					_, err := repository.Aggregate(ctx, mergePipeline(false))
+				It("sends an aggregate that reads without maxTimeMS when the context has a server timeout", func() {
+					cursor, err := repository.Aggregate(storeStructured.NewContextWithServerTimeout(ctx, 5*time.Second), bson.A{match})
 					Expect(err).ToNot(HaveOccurred())
+					Expect(cursor.Close(ctx)).To(Succeed())
 					Expect(maxTimesMS("aggregate")).To(HaveExactElements(BeNil()))
 				})
 
-				It("sends an aggregate with a maxTimeMS within the server timeout", func() {
-					_, err := repository.Aggregate(storeStructured.NewContextWithServerTimeout(ctx, 5*time.Second), mergePipeline(false))
+				It("sends an aggregate that writes when the context has no server timeout", func() {
+					_, err := repository.Aggregate(ctx, bson.A{match, bson.M{"$merge": bson.M{"into": merged.Name()}}})
 					Expect(err).ToNot(HaveOccurred())
-					Expect(maxTimesMS("aggregate")).To(HaveExactElements(SatisfyAll(BeNumerically(">", 4000), BeNumerically("<=", 5000))))
+					Expect(maxTimesMS("aggregate")).To(HaveExactElements(BeNil()))
 					Expect(merged.CountDocuments(ctx, bson.M{})).To(BeEquivalentTo(1))
 				})
 
-				It("sends an aggregate with a maxTimeMS within the deadline of the context when sooner than the server timeout", func() {
-					ctx, cancel := context.WithTimeout(storeStructured.NewContextWithServerTimeout(ctx, time.Minute), 5*time.Second)
-					defer cancel()
-					_, err := repository.Aggregate(ctx, mergePipeline(false))
+				It("keeps a maxTimeMS the caller set", func() {
+					cursor, err := repository.Aggregate(storeStructured.NewContextWithServerTimeout(ctx, 5*time.Second), bson.A{match}, options.Aggregate().SetMaxTime(7*time.Second))
 					Expect(err).ToNot(HaveOccurred())
-					Expect(maxTimesMS("aggregate")).To(HaveExactElements(SatisfyAll(BeNumerically(">", 4000), BeNumerically("<=", 5000))))
-				})
-
-				It("keeps a maxTimeMS the caller set when the context has no server timeout", func() {
-					_, err := repository.Aggregate(ctx, mergePipeline(false), options.Aggregate().SetMaxTime(7*time.Second))
-					Expect(err).ToNot(HaveOccurred())
+					Expect(cursor.Close(ctx)).To(Succeed())
 					Expect(maxTimesMS("aggregate")).To(HaveExactElements(BeNumerically("==", 7000)))
 				})
 
-				It("has the server stop an aggregate that runs past the server timeout, before it merges", func() {
-					_, err := repository.Aggregate(storeStructured.NewContextWithServerTimeout(ctx, 200*time.Millisecond), mergePipeline(true))
-					Expect(mongo.IsTimeout(err)).To(BeTrue())
-					time.Sleep(time.Second)
-					Expect(merged.CountDocuments(ctx, bson.M{})).To(BeZero())
-				})
+				DescribeTable("refuses an aggregate that writes when the context has a server timeout",
+					func(pipeline func(into string) any) {
+						cursor, err := repository.Aggregate(storeStructured.NewContextWithServerTimeout(ctx, 5*time.Second), pipeline(merged.Name()))
+						Expect(err).To(MatchError("aggregate with an output stage is not supported with a server timeout"))
+						Expect(cursor).To(BeNil())
+						Expect(maxTimesMS("aggregate")).To(BeEmpty())
+						Expect(merged.CountDocuments(ctx, bson.M{})).To(BeZero())
+					},
+					Entry("$merge in a bson.A", func(into string) any {
+						return bson.A{match, bson.M{"$merge": bson.M{"into": into}}}
+					}),
+					Entry("$out in a []bson.M", func(into string) any {
+						return []bson.M{match, {"$out": into}}
+					}),
+					Entry("$merge in a mongo.Pipeline", func(into string) any {
+						return mongo.Pipeline{{{Key: "$match", Value: bson.M{"_id": "existing"}}}, {{Key: "$merge", Value: bson.M{"into": into}}}}
+					}),
+				)
 			})
 
 			Context("NewRepository", func() {

@@ -2,9 +2,7 @@ package mongo
 
 import (
 	"context"
-	"slices"
 	"strings"
-	"time"
 
 	"github.com/tidepool-org/platform/sort"
 
@@ -71,17 +69,35 @@ func (r *Repository) Distinct(ctx context.Context, fieldName string, filter inte
 	return r.collection.Distinct(ctx, fieldName, filter, opts...)
 }
 
-// A pipeline ending in $merge or $out writes. The driver omits maxTimeMS from an aggregate whose context has a
-// deadline, even on the server timeout client, so a server timeout is sent as the aggregate's MaxTime instead.
+// A pipeline ending in $merge or $out writes, but the driver omits maxTimeMS from an aggregate whose context has a
+// deadline and fixes any MaxTime before it checks out a connection, so it is refused rather than written late.
 func (r *Repository) Aggregate(ctx context.Context, pipeline interface{}, opts ...*options.AggregateOptions) (*mongo.Cursor, error) {
-	if timeout, ok := storeStructured.ServerTimeoutFromContext(ctx); ok {
-		if deadline, ok := ctx.Deadline(); ok {
-			timeout = min(timeout, time.Until(deadline))
-		}
-		// A MaxTime of zero means no limit
-		opts = append(slices.Clip(opts), options.Aggregate().SetMaxTime(max(timeout, time.Millisecond)))
+	if _, ok := storeStructured.ServerTimeoutFromContext(ctx); ok && hasOutputStage(pipeline) {
+		return nil, errors.New("aggregate with an output stage is not supported with a server timeout")
 	}
 	return r.collection.Aggregate(ctx, pipeline, opts...)
+}
+
+// A pipeline that does not marshal is left for the driver to report.
+func hasOutputStage(pipeline interface{}) bool {
+	document, err := bson.Marshal(bson.D{{Key: "pipeline", Value: pipeline}})
+	if err != nil {
+		return false
+	}
+	stages, ok := bson.Raw(document).Lookup("pipeline").ArrayOK()
+	if !ok {
+		return false
+	}
+	values, err := stages.Values()
+	if err != nil || len(values) == 0 {
+		return false
+	}
+	stage, ok := values[len(values)-1].DocumentOK()
+	if !ok {
+		return false
+	}
+	element, err := stage.IndexErr(0)
+	return err == nil && (element.Key() == "$merge" || element.Key() == "$out")
 }
 
 // A write whose context sets a server timeout runs on the server timeout client, so the server stops it by then.
