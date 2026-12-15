@@ -14,13 +14,12 @@ import (
 	io "io"
 	reflect "reflect"
 
-	"github.com/tidepool-org/platform/sort"
-
 	gomock "go.uber.org/mock/gomock"
 
 	raw "github.com/tidepool-org/platform/data/raw"
 	page "github.com/tidepool-org/platform/page"
 	request "github.com/tidepool-org/platform/request"
+	sort "github.com/tidepool-org/platform/sort"
 )
 
 // MockClient is a mock of Client interface.

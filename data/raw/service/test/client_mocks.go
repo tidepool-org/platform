@@ -14,12 +14,11 @@ import (
 	io "io"
 	reflect "reflect"
 
-	"github.com/tidepool-org/platform/sort"
-
 	gomock "go.uber.org/mock/gomock"
 
 	raw "github.com/tidepool-org/platform/data/raw"
 	page "github.com/tidepool-org/platform/page"
+	sort "github.com/tidepool-org/platform/sort"
 	structured "github.com/tidepool-org/platform/store/structured"
 )
 
