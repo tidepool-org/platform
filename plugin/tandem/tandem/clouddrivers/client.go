@@ -7,5 +7,5 @@ import (
 type Client struct{}
 
 func NewClient(cfg *platform.Config) (*Client, error) {
-	return &Client{}, nil
+	return nil, nil
 }
