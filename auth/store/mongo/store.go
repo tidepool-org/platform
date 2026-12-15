@@ -96,8 +96,7 @@ func (s *Store) restrictedTokenRepository() *RestrictedTokenRepository {
 }
 
 func (s *Store) deviceTokenRepository() devicetokens.Repository {
-	r := deviceTokenRepo(*s.Store.GetRepository("deviceTokens"))
-	return &r
+	return &deviceTokenRepo{s.Store.GetRepository("deviceTokens")}
 }
 
 func (s *Store) restrictedAppValidateRepository() *AppValidateRepository {

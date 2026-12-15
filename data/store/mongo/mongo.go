@@ -74,6 +74,5 @@ func (s *Store) NewBucketsRepository() store.BucketsRepository {
 }
 
 func (s *Store) NewAlertsRepository() alerts.Repository {
-	r := alertsRepo(*s.Store.GetRepository("alerts"))
-	return &r
+	return &alertsRepo{s.Store.GetRepository("alerts")}
 }
