@@ -196,28 +196,29 @@ var _ = Describe("Mongo", func() {
 
 							// document0: target user, target dataSetID, no processedTime, archivableTime in future, no archivedTime
 							document0 := dataRawStoreStructuredMongoTest.RandomDocumentWithUserIDAndDataSetID(userID, dataSetID, test.RandomOptionals())
-							document0.CreatedTime = test.RandomTimeBefore(past)
+							// Random times below the random time minimum are pinned to it, so leave room above it for three earlier documents, each on an earlier day
+							document0.CreatedTime = test.RandomTimeFromRange(test.RandomTimeMinimum().AddDate(0, 0, 120), past)
 							document0.ProcessedTime = nil
 							document0.ArchivableTime = &future
 							document0.ArchivedTime = nil
 
 							// document1: target user, target dataSetID, processedTime set, archivableTime in past, no archivedTime
 							document1 := dataRawStoreStructuredMongoTest.RandomDocumentWithUserIDAndDataSetID(userID, dataSetID, test.RandomOptionals())
-							document1.CreatedTime = test.RandomTimeBefore(document0.CreatedTime.Add(-24 * time.Hour))
+							document1.CreatedTime = test.RandomTimeFromRange(document0.CreatedTime.AddDate(0, 0, -30), document0.CreatedTime.Add(-24*time.Hour))
 							document1.ProcessedTime = &past
 							document1.ArchivableTime = &past
 							document1.ArchivedTime = nil
 
 							// document2: target user, different dataSetID, processedTime set, no archivableTime, archivedTime set
 							document2 := dataRawStoreStructuredMongoTest.RandomDocumentWithUserIDAndDataSetID(userID, otherDataSetID, test.RandomOptionals())
-							document2.CreatedTime = test.RandomTimeBefore(document1.CreatedTime.Add(-24 * time.Hour))
+							document2.CreatedTime = test.RandomTimeFromRange(document1.CreatedTime.AddDate(0, 0, -30), document1.CreatedTime.Add(-24*time.Hour))
 							document2.ProcessedTime = &past
 							document2.ArchivableTime = nil
 							document2.ArchivedTime = &past
 
 							// document3: target user, target dataSetID, no processedTime, no archivableTime, no archivedTime
 							document3 := dataRawStoreStructuredMongoTest.RandomDocumentWithUserIDAndDataSetID(userID, dataSetID, test.RandomOptionals())
-							document3.CreatedTime = test.RandomTimeBefore(document2.CreatedTime.Add(-24 * time.Hour))
+							document3.CreatedTime = test.RandomTimeFromRange(document2.CreatedTime.AddDate(0, 0, -30), document2.CreatedTime.Add(-24*time.Hour))
 							document3.ProcessedTime = nil
 							document3.ArchivableTime = nil
 							document3.ArchivedTime = nil
