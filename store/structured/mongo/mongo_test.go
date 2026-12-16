@@ -424,7 +424,8 @@ var _ = Describe("Mongo", Label("mongodb", "slow", "integration"), func() {
 				BeforeEach(func() {
 					writeConcern := writeconcern.Majority()
 					writeConcern.WTimeout = 5 * time.Second
-					clientOptions.SetWriteConcern(writeConcern).SetSocketTimeout(time.Second)
+					// A retried write waits on the server for the write that timed out and can return its result before the socket timeout
+					clientOptions.SetWriteConcern(writeConcern).SetSocketTimeout(time.Second).SetRetryWrites(false)
 				})
 
 				// writeConcerns is the write concern of each command sent by name
@@ -460,8 +461,12 @@ var _ = Describe("Mongo", Label("mongodb", "slow", "integration"), func() {
 
 				It("keeps the socket timeout on a write without a server timeout", func() {
 					Expect(mongo.IsTimeout(slowUpdate(ctx))).To(BeTrue())
-					// The server finishes the update the client gave up on before the collection can be dropped
-					time.Sleep(2500 * time.Millisecond)
+					// The server still finishes the update the client gave up on, which must be done before the collection can be dropped
+					Eventually(func(g Gomega) {
+						var document bson.M
+						g.Expect(repository.FindOne(ctx, bson.M{"_id": "existing"}).Decode(&document)).To(Succeed())
+						g.Expect(document).To(HaveKeyWithValue("count", BeNumerically("==", 1)))
+					}).WithTimeout(10 * time.Second).WithPolling(100 * time.Millisecond).Should(Succeed())
 				})
 
 				It("drops the socket timeout on a write with a server timeout", func() {
