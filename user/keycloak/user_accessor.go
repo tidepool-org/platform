@@ -40,7 +40,7 @@ func (m *keycloakUserAccessor) FindLegacyUserProfile(ctx context.Context, id str
 	if u == nil || u.Profile == nil {
 		return nil, user.ErrUserProfileNotFound
 	}
-	return u.Profile.ToLegacyProfile(pointer.ToStringArray(u.Roles)), nil
+	return u.Profile.ToLegacyProfile(pointer.ToStringArray(u.Roles), u.Email()), nil
 }
 
 func (m *keycloakUserAccessor) Roles(ctx context.Context, userID string) ([]string, error) {
@@ -54,6 +54,10 @@ func (m *keycloakUserAccessor) UpdateLegacyUserProfile(ctx context.Context, user
 	}
 	if !user.HasClinicOrClinicianRole(roles) && p.Clinic != nil {
 		p.Clinic = nil
+	} else if user.HasClinicOrClinicianRole(roles) && p.Clinic == nil {
+		// The presence of a clinic object, even if the object has no fields set,
+		// is used by some clients to differentiate clinics and patients.
+		p.Clinic = &user.ClinicProfile{}
 	}
 	return m.keycloakClient.UpdateUserProfile(ctx, userID, p.ToUserProfile())
 }

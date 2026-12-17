@@ -876,7 +876,7 @@ func (s *Service) initializeUserProfileAccessor(userAccessor user.UserAccessor) 
 
 	s.Logger().Debug("creating legacy seagull profile accessor")
 
-	repo, err := userStoreMongo.NewLegacySeagullProfileRepository(cfg)
+	repo, err := userStoreMongo.NewLegacySeagullProfileRepository(cfg, userAccessor)
 	if err != nil {
 		return errors.Wrap(err, "unable to create fallback user profile repository")
 	}

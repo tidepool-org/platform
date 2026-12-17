@@ -73,6 +73,7 @@ type User struct {
 // TrustUser is the user object returned for the /v1/users/:userId/users route.
 type TrustUser struct {
 	User
+	Emails []string `json:"emails,omitempty"`
 	TrustPermissions
 }
 

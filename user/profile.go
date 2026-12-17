@@ -31,25 +31,33 @@ func IsMigrationCompleted(status migrationStatus) bool {
 	return status == MigrationCompleted
 }
 
+func IsMigrationInProgress(status migrationStatus) bool {
+	return status == MigrationInProgress
+}
+
 const (
-	DiabetesTypeType1       = "type1"
-	DiabetesTypeType2       = "type2"
-	DiabetesTypeGestational = "gestational"
-	DiabetesTypeLada        = "lada"
-	DiabetesTypeOther       = "other"
-	DiabetesTypePrediabetes = "prediabetes"
-	DiabetesTypeMody        = "mody"
+	DiagnosisTypeType1         = "type1"
+	DiagnosisTypeType2         = "type2"
+	DiagnosisTypeType3c        = "type3c"
+	DiagnosisTypeGestational   = "gestational"
+	DiagnosisTypePrediabetes   = "prediabetes"
+	DiagnosisTypeLada          = "lada"
+	DiagnosisTypeMody          = "mody"
+	DiagnosisTypeOther         = "other"
+	DiagnosisTypeNotApplicable = "notApplicable"
 )
 
 var (
-	DiabetesTypes = []string{
-		DiabetesTypeType1,
-		DiabetesTypeType2,
-		DiabetesTypeGestational,
-		DiabetesTypeLada,
-		DiabetesTypeOther,
-		DiabetesTypePrediabetes,
-		DiabetesTypeMody,
+	DiagnosisTypes = []string{
+		DiagnosisTypeType1,
+		DiagnosisTypeType2,
+		DiagnosisTypeType3c,
+		DiagnosisTypeGestational,
+		DiagnosisTypePrediabetes,
+		DiagnosisTypeLada,
+		DiagnosisTypeMody,
+		DiagnosisTypeOther,
+		DiagnosisTypeNotApplicable,
 	}
 )
 
@@ -74,6 +82,13 @@ type Profile struct {
 	// There are clinicians/legacy clinics with completely empty values within the clinic object but are still clinicians/clinics.
 	Clinic *ClinicProfile `json:"clinic,omitempty"`
 }
+
+// RelaxedProfile is a temporary type that is the same as a Profile except it
+// does NOT validate the birthdate nor diagnosis date, i.e., it allows any
+// value for dates and is used only within the temporary profile update route
+// that is only available during migration and will be removed afterwards.
+// TODO: Remove this structure and the route that references once all profiles are migrated.
+type RelaxedProfile Profile
 
 type ClinicProfile struct {
 	Name      *string `json:"name,omitempty"` // Refers to the name of the clinic, not clinician
@@ -108,7 +123,7 @@ func (up *Profile) IsClinicianProfile(roles []string) bool {
 	return up.Clinic != nil || HasClinicOrClinicianRole(roles)
 }
 
-func (up *Profile) ToLegacyProfile(roles []string) *LegacyUserProfile {
+func (up *Profile) ToLegacyProfile(roles []string, patientEmail string) *LegacyUserProfile {
 	legacyProfile := &LegacyUserProfile{
 		FullName:        up.FullName,
 		MigrationStatus: MigrationCompleted, // If we have a non legacy UserProfile, then that means the legacy version has been migrated from seagull (or it never existed which is equivalent for the new user profile purposes)
@@ -136,6 +151,10 @@ func (up *Profile) ToLegacyProfile(roles []string) *LegacyUserProfile {
 			About:          up.About,
 			MRN:            up.MRN,
 			BiologicalSex:  up.BiologicalSex,
+		}
+		patientEmail = strings.TrimSpace(patientEmail)
+		if patientEmail != "" {
+			legacyProfile.Emails = []string{patientEmail}
 		}
 	}
 	// only custodiaL fake child accounts have Patient.FullName set
@@ -207,6 +226,7 @@ type LegacyUserProfile struct {
 	Patient         *LegacyPatientProfile `json:"patient,omitempty"`
 	Clinic          *ClinicProfile        `json:"clinic,omitempty"`
 	MigrationStatus migrationStatus       `json:"-"`
+	Emails          []string              `json:"emails,omitempty"`
 }
 
 type LegacyPatientProfile struct {
@@ -462,7 +482,25 @@ func (up *Profile) Validate(v structure.Validator) {
 	up.Birthday.Validate(v.WithReference("birthday"))
 	up.DiagnosisDate.Validate(v.WithReference("diagnosisDate"))
 	if up.DiagnosisType != "" {
-		v.String("diagnosisType", &up.DiagnosisType).OneOf(DiabetesTypes...)
+		v.String("diagnosisType", &up.DiagnosisType).OneOf(DiagnosisTypes...)
+	}
+	if up.Clinic != nil {
+		up.Clinic.Validate(v.WithReference("clinic"))
+	}
+}
+
+// Validate satisfies [structure.Validatable]'s Validate method and is the
+// exact same as [Profile.Validate] except it does NOT validate the birthdate
+// or diagnosis date.
+func (up *RelaxedProfile) Validate(v structure.Validator) {
+	v.String("fullName", &up.FullName).LengthLessThanOrEqualTo(MaxProfileFieldLen)
+	v.String("diagnosisType", &up.DiagnosisType).LengthLessThanOrEqualTo(MaxProfileFieldLen)
+	v.String("targetTimezone", &up.TargetTimezone).LengthLessThanOrEqualTo(MaxProfileFieldLen)
+	v.String("about", &up.About).LengthLessThanOrEqualTo(MaxProfileFieldLen)
+	v.String("mrn", &up.MRN).LengthLessThanOrEqualTo(MaxProfileFieldLen)
+	v.String("biologicalSex", &up.BiologicalSex).LengthLessThanOrEqualTo(MaxProfileFieldLen)
+	if up.DiagnosisType != "" {
+		v.String("diagnosisType", &up.DiagnosisType).OneOf(DiagnosisTypes...)
 	}
 	if up.Clinic != nil {
 		up.Clinic.Validate(v.WithReference("clinic"))
@@ -528,7 +566,7 @@ func (pp *LegacyPatientProfile) Validate(v structure.Validator) {
 	v.String("biologicalSex", &pp.BiologicalSex).LengthLessThanOrEqualTo(MaxProfileFieldLen)
 
 	if pp.DiagnosisType != "" {
-		v.String("diagnosisType", &pp.DiagnosisType).OneOf(DiabetesTypes...)
+		v.String("diagnosisType", &pp.DiagnosisType).OneOf(DiagnosisTypes...)
 	}
 }
 
