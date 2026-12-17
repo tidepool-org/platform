@@ -36,24 +36,28 @@ func IsMigrationInProgress(status migrationStatus) bool {
 }
 
 const (
-	DiabetesTypeType1       = "type1"
-	DiabetesTypeType2       = "type2"
-	DiabetesTypeGestational = "gestational"
-	DiabetesTypeLada        = "lada"
-	DiabetesTypeOther       = "other"
-	DiabetesTypePrediabetes = "prediabetes"
-	DiabetesTypeMody        = "mody"
+	DiagnosisTypeType1         = "type1"
+	DiagnosisTypeType2         = "type2"
+	DiagnosisTypeType3c        = "type3c"
+	DiagnosisTypeGestational   = "gestational"
+	DiagnosisTypePrediabetes   = "prediabetes"
+	DiagnosisTypeLada          = "lada"
+	DiagnosisTypeMody          = "mody"
+	DiagnosisTypeOther         = "other"
+	DiagnosisTypeNotApplicable = "notApplicable"
 )
 
 var (
-	DiabetesTypes = []string{
-		DiabetesTypeType1,
-		DiabetesTypeType2,
-		DiabetesTypeGestational,
-		DiabetesTypeLada,
-		DiabetesTypeOther,
-		DiabetesTypePrediabetes,
-		DiabetesTypeMody,
+	DiagnosisTypes = []string{
+		DiagnosisTypeType1,
+		DiagnosisTypeType2,
+		DiagnosisTypeType3c,
+		DiagnosisTypeGestational,
+		DiagnosisTypePrediabetes,
+		DiagnosisTypeLada,
+		DiagnosisTypeMody,
+		DiagnosisTypeOther,
+		DiagnosisTypeNotApplicable,
 	}
 )
 
@@ -478,7 +482,7 @@ func (up *Profile) Validate(v structure.Validator) {
 	up.Birthday.Validate(v.WithReference("birthday"))
 	up.DiagnosisDate.Validate(v.WithReference("diagnosisDate"))
 	if up.DiagnosisType != "" {
-		v.String("diagnosisType", &up.DiagnosisType).OneOf(DiabetesTypes...)
+		v.String("diagnosisType", &up.DiagnosisType).OneOf(DiagnosisTypes...)
 	}
 	if up.Clinic != nil {
 		up.Clinic.Validate(v.WithReference("clinic"))
@@ -496,7 +500,7 @@ func (up *RelaxedProfile) Validate(v structure.Validator) {
 	v.String("mrn", &up.MRN).LengthLessThanOrEqualTo(MaxProfileFieldLen)
 	v.String("biologicalSex", &up.BiologicalSex).LengthLessThanOrEqualTo(MaxProfileFieldLen)
 	if up.DiagnosisType != "" {
-		v.String("diagnosisType", &up.DiagnosisType).OneOf(DiabetesTypes...)
+		v.String("diagnosisType", &up.DiagnosisType).OneOf(DiagnosisTypes...)
 	}
 	if up.Clinic != nil {
 		up.Clinic.Validate(v.WithReference("clinic"))
@@ -562,7 +566,7 @@ func (pp *LegacyPatientProfile) Validate(v structure.Validator) {
 	v.String("biologicalSex", &pp.BiologicalSex).LengthLessThanOrEqualTo(MaxProfileFieldLen)
 
 	if pp.DiagnosisType != "" {
-		v.String("diagnosisType", &pp.DiagnosisType).OneOf(DiabetesTypes...)
+		v.String("diagnosisType", &pp.DiagnosisType).OneOf(DiagnosisTypes...)
 	}
 }
 
