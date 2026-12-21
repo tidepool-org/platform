@@ -25,7 +25,7 @@ cache:
 before_install:
   # Remove broken RabbitMQ and Redis repos that come with the Travis image (not used by this build)
   - sudo rm -f /etc/apt/sources.list.d/rabbitmq*
-  - sudo grep -rl 'packages.redis.io' /etc/apt/sources.list.d/ | xargs -r sudo rm -f
+  - sudo rm -f /etc/apt/sources.list.d/*redis*
   - sudo apt-get update
   - sudo apt-get install --allow-downgrades -y docker-buildx-plugin mongodb-org=${MONGODB} mongodb-org-database=${MONGODB} mongodb-org-server=${MONGODB} mongodb-mongosh=${MONGOSH} mongodb-org-mongos=${MONGODB} mongodb-org-tools
   - mkdir -p /var/ramfs/mongodb/data
