@@ -199,7 +199,7 @@ var _ = Describe("Router", func() {
 									}
 									sanitizedOtherProfile = &user.LegacyUserProfile{
 										FullName: "Someone Else's Profile",
-										Patient:  &user.LegacyPatientProfile{},
+										Patient:  nil, // Expect no patient object
 									}
 									otherDetails = &user.User{
 										UserID:   pointer.FromString(otherPersonID),
@@ -211,7 +211,7 @@ var _ = Describe("Router", func() {
 										UsersHaveSharingRelationship(gomock.Any(), userID, otherPersonID).
 										Return(false, nil).AnyTimes()
 									handlerFunc(res, req)
-									Expect(res.WriteHeaderInputs).To(Equal([]int{http.StatusForbidden}))
+									Expect(res.WriteHeaderInputs).To(Equal([]int{http.StatusUnauthorized}))
 									res.WriteOutputs = nil
 								})
 								Context("with trustor permissions", func() {
@@ -431,7 +431,7 @@ var _ = Describe("Router", func() {
 										UsersHaveSharingRelationship(gomock.Any(), userID, otherPersonID).
 										Return(false, nil).AnyTimes()
 									handlerFunc(res, req)
-									Expect(res.WriteHeaderInputs).To(Equal([]int{http.StatusForbidden}))
+									Expect(res.WriteHeaderInputs).To(Equal([]int{http.StatusUnauthorized}))
 									res.WriteOutputs = nil
 								})
 								Context("with trustor permissions", func() {

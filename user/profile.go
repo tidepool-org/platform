@@ -587,17 +587,8 @@ func (pp *LegacyPatientProfile) Normalize(normalizer structure.Normalizer) {
 }
 
 func (p *LegacyUserProfile) Sanitize() {
-	// Clear out patient fields
-	if p.Patient != nil {
-		p.Patient.Birthday = ""
-		p.Patient.DiagnosisDate = ""
-		p.Patient.DiagnosisType = ""
-		p.Patient.TargetDevices = nil
-		p.Patient.TargetTimezone = ""
-		p.Patient.About = ""
-		p.Patient.MRN = ""
-		p.Patient.BiologicalSex = ""
-	}
+	// Clear out patient fields.
+	p.Patient = nil
 }
 
 func (p *ClinicProfile) Validate(v structure.Validator) {
