@@ -587,8 +587,11 @@ func (pp *LegacyPatientProfile) Normalize(normalizer structure.Normalizer) {
 }
 
 func (p *LegacyUserProfile) Sanitize() {
-	// Clear out patient fields.
+	// Clear out all fields except FullName
 	p.Patient = nil
+	p.Clinic = nil
+	p.Emails = nil
+
 }
 
 func (p *ClinicProfile) Validate(v structure.Validator) {

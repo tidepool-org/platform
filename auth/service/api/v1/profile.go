@@ -126,6 +126,7 @@ func (r *Router) GetUsersWithProfiles(res rest.ResponseWriter, req *rest.Request
 		}
 	}
 
+	// trusteePerms is the list of users that targetUserID has shared their data with.
 	trusteePerms, err := r.PermissionsClient().PermissionsGrantedByUser(ctx, targetUserID)
 	if err != nil {
 		responder.InternalServerError(err)
@@ -220,7 +221,13 @@ func (r *Router) UpdateLegacyProfile(res rest.ResponseWriter, req *rest.Request)
 		r.handleUserOrProfileErr(responder, err)
 		return
 	}
-	responder.Data(http.StatusOK, profile)
+	updatedProfile, err := r.getSanitizedProfile(ctx, userID)
+	if err != nil {
+		r.handleUserOrProfileErr(responder, err)
+		return
+	}
+
+	responder.Data(http.StatusOK, updatedProfile)
 }
 
 func (r *Router) UpdateProfile(res rest.ResponseWriter, req *rest.Request) {

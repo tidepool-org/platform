@@ -313,6 +313,9 @@ var _ = Describe("Router", func() {
 								profileAccessor.EXPECT().
 									UpdateLegacyUserProfile(gomock.Any(), userID, gomock.Any()).
 									Return(nil)
+								profileAccessor.EXPECT().
+									FindLegacyUserProfile(gomock.Any(), userID).
+									Return(updatedProfile, nil)
 							})
 
 							It("succeeds", func() {
@@ -332,6 +335,9 @@ var _ = Describe("Router", func() {
 								profileAccessor.EXPECT().
 									UpdateLegacyUserProfile(gomock.Any(), userID, gomock.Any()).
 									Return(nil)
+								profileAccessor.EXPECT().
+									FindLegacyUserProfile(gomock.Any(), userID).
+									Return(updatedProfile, nil)
 								handlerFunc(res, req)
 								Expect(res.WriteHeaderInputs).To(Equal([]int{http.StatusOK}))
 								Expect(json.Marshal(updatedProfile)).To(MatchJSON(res.WriteInputs[0]))
@@ -344,7 +350,7 @@ var _ = Describe("Router", func() {
 									HasCustodianPermissions(gomock.Any(), userID, gomock.Not(userID)).
 									Return(false, nil).AnyTimes()
 								handlerFunc(res, req)
-								Expect(res.WriteHeaderInputs).To(Equal([]int{http.StatusForbidden}))
+								Expect(res.WriteHeaderInputs).To(Equal([]int{http.StatusBadRequest}))
 								res.WriteOutputs = nil
 							})
 						})
@@ -546,7 +552,7 @@ var _ = Describe("Router", func() {
 									HasCustodianPermissions(gomock.Any(), userID, gomock.Not(userID)).
 									Return(false, nil).AnyTimes()
 								handlerFunc(res, req)
-								Expect(res.WriteHeaderInputs).To(Equal([]int{http.StatusForbidden}))
+								Expect(res.WriteHeaderInputs).To(Equal([]int{http.StatusBadRequest}))
 								res.WriteOutputs = nil
 							})
 						})
