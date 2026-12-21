@@ -38,7 +38,7 @@ func (r *Router) requireCustodian(targetParamUserID string, handlerFunc rest.Han
 				return
 			}
 			if !hasPerms {
-				responder.Empty(http.StatusBadRequest)
+				responder.Empty(http.StatusUnauthorized)
 				return
 			}
 			handlerFunc(res, req)
