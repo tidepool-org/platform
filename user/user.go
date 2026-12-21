@@ -74,7 +74,21 @@ type User struct {
 type TrustUser struct {
 	User
 	Emails []string `json:"emails,omitempty"`
+	// Profile for a TrustUser is in the legacy format to conform to the current seagull API. Since it is "shallower" than the embedded User's [User.Profile] field, it will take priority over [User.Profile] and will be returned in the JSON response.
+	Profile *LegacyUserProfile `json:"profile,omitempty"`
 	TrustPermissions
+}
+
+func (u *User) ToTrustUser(legacyProfile *LegacyUserProfile, perms TrustPermissions) *TrustUser {
+	tu := TrustUser{
+		User:             *u,
+		TrustPermissions: perms,
+		Profile:          legacyProfile,
+	}
+	if email := u.Email(); email != "" && !IsUnclaimedCustodialEmail(email) {
+		tu.Emails = []string{email}
+	}
+	return &tu
 }
 
 type TrustUserArray []*TrustUser
@@ -154,8 +168,15 @@ func (u *TrustUser) Sanitize(details request.AuthDetails) error {
 		// Note that a TrustUser includes some fields in the user that
 		// [User.Sanitize] wouldn't so it is not called directly as it may clear
 		// out those fields.
-		if (u.TrustorPermissions == nil || len(*u.TrustorPermissions) == 0) && u.User.Profile != nil {
-			u.User.Profile.Sanitize()
+
+		if u.TrustorPermissions == nil || len(*u.TrustorPermissions) == 0 {
+			if u.User.Profile != nil {
+
+				u.User.Profile.Sanitize()
+			}
+			if u.Profile != nil {
+				u.Profile.Sanitize()
+			}
 		}
 	}
 	return nil

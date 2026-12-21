@@ -10,15 +10,9 @@ import (
 	"github.com/ant0ine/go-json-rest/rest"
 	"golang.org/x/sync/errgroup"
 
-	"github.com/tidepool-org/platform/permission"
 	"github.com/tidepool-org/platform/request"
 	"github.com/tidepool-org/platform/user"
 )
-
-type trustPermissions struct {
-	TrustorPermissions *permission.Permission
-	TrusteePermissions *permission.Permission
-}
 
 func (r *Router) ProfileRoutes() []*rest.Route {
 	return []*rest.Route{
@@ -108,7 +102,7 @@ func (r *Router) GetUsersWithProfiles(res rest.ResponseWriter, req *rest.Request
 		return
 	}
 
-	mergedUserPerms := map[string]*trustPermissions{}
+	mergedUserPerms := map[string]*user.TrustPermissions{}
 	trustorPerms, err := r.PermissionsClient().PermissionsGrantedToUser(ctx, targetUserID)
 	if err != nil {
 		responder.InternalServerError(err)
@@ -121,7 +115,7 @@ func (r *Router) GetUsersWithProfiles(res rest.ResponseWriter, req *rest.Request
 		}
 
 		clone := maps.Clone(perms)
-		mergedUserPerms[userID] = &trustPermissions{
+		mergedUserPerms[userID] = &user.TrustPermissions{
 			TrustorPermissions: &clone,
 		}
 	}
@@ -139,7 +133,7 @@ func (r *Router) GetUsersWithProfiles(res rest.ResponseWriter, req *rest.Request
 		}
 
 		if _, ok := mergedUserPerms[userID]; !ok {
-			mergedUserPerms[userID] = &trustPermissions{}
+			mergedUserPerms[userID] = &user.TrustPermissions{}
 		}
 		clone := maps.Clone(perms)
 		mergedUserPerms[userID].TrusteePermissions = &clone
@@ -163,21 +157,7 @@ func (r *Router) GetUsersWithProfiles(res rest.ResponseWriter, req *rest.Request
 			if err != nil && !stdErrs.Is(err, user.ErrUserProfileNotFound) {
 				return err
 			}
-			trustUser := &user.TrustUser{
-				User: *sharedUser,
-				TrustPermissions: user.TrustPermissions{
-					TrusteePermissions: trustPerms.TrusteePermissions,
-					TrustorPermissions: trustPerms.TrustorPermissions,
-				},
-			}
-			if email := sharedUser.Email(); email != "" && !user.IsUnclaimedCustodialEmail(email) {
-				trustUser.Emails = []string{email}
-			}
-			// Users without profiles are also returned in the response but only
-			// users with profiles will have their "profile" field set.
-			if seagullProfile != nil {
-				trustUser.Profile = seagullProfile.ToUserProfile()
-			}
+			trustUser := sharedUser.ToTrustUser(seagullProfile, *trustPerms)
 			lock.Lock()
 			results = append(results, trustUser)
 			lock.Unlock()
