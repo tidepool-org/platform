@@ -40,8 +40,8 @@ var _ = Describe("User", func() {
 
 	Context("Profile", func() {
 		DescribeTable("ToLegacyProfile",
-			func(profile *user.Profile, legacyProfile *user.LegacyUserProfile, roles []string) {
-				Expect(profile.ToLegacyProfile(roles, "")).To(BeComparableTo(legacyProfile))
+			func(profile *user.Profile, legacyProfile *user.LegacyUserProfile, roles []string, email string) {
+				Expect(profile.ToLegacyProfile(roles, email)).To(BeComparableTo(legacyProfile))
 			},
 			Entry("Regular patient", &user.Profile{
 				FullName:       "Bob",
@@ -61,8 +61,32 @@ var _ = Describe("User", func() {
 						TargetTimezone: "UTC",
 					},
 					MigrationStatus: user.MigrationCompleted,
+					Emails:          []string{"dev@tidepool.org"},
 				},
 				[]string{user.RolePatient},
+				"dev@tidepool.org",
+			),
+			Entry("Unclaimed custodial", &user.Profile{
+				FullName:       "Unclaimed",
+				Birthday:       "2000-02-04",
+				About:          "About",
+				MRN:            "1112223",
+				TargetDevices:  []string{"SomeDevice900"},
+				TargetTimezone: "UTC",
+			},
+				&user.LegacyUserProfile{
+					FullName: "Unclaimed",
+					Patient: &user.LegacyPatientProfile{
+						Birthday:       "2000-02-04",
+						About:          "About",
+						MRN:            "1112223",
+						TargetDevices:  []string{"SomeDevice900"},
+						TargetTimezone: "UTC",
+					},
+					MigrationStatus: user.MigrationCompleted,
+				},
+				[]string{user.RolePatient},
+				"unclaimed-custodial-automation+1@tidepool.org",
 			),
 			Entry("Fake child", &user.Profile{
 				FullName:      "Child Name",
@@ -85,6 +109,7 @@ var _ = Describe("User", func() {
 					MigrationStatus: user.MigrationCompleted,
 				},
 				[]string{user.RolePatient},
+				"",
 			),
 			Entry("Clinic", &user.Profile{
 				FullName: "Clinician Name",
@@ -106,6 +131,7 @@ var _ = Describe("User", func() {
 					MigrationStatus: user.MigrationCompleted,
 				},
 				[]string{user.RoleClinician},
+				"",
 			),
 		)
 	})

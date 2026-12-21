@@ -69,7 +69,7 @@ func (doc *LegacySeagullDocument) ToLegacyProfile(patientEmail string) (*LegacyU
 
 	legacyProfile.MigrationStatus = doc.MigrationStatus()
 	patientEmail = strings.ToLower(patientEmail)
-	if legacyProfile.Patient != nil && patientEmail != "" {
+	if legacyProfile.Patient != nil && patientEmail != "" && !IsUnclaimedCustodialEmail(patientEmail) {
 		legacyProfile.Emails = []string{patientEmail}
 	}
 	return &legacyProfile, nil

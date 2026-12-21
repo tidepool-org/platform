@@ -153,7 +153,7 @@ func (up *Profile) ToLegacyProfile(roles []string, patientEmail string) *LegacyU
 			BiologicalSex:  up.BiologicalSex,
 		}
 		patientEmail = strings.TrimSpace(patientEmail)
-		if patientEmail != "" {
+		if patientEmail != "" && !IsUnclaimedCustodialEmail(patientEmail) {
 			legacyProfile.Emails = []string{patientEmail}
 		}
 	}

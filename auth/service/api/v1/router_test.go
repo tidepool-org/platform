@@ -350,7 +350,7 @@ var _ = Describe("Router", func() {
 									HasCustodianPermissions(gomock.Any(), userID, gomock.Not(userID)).
 									Return(false, nil).AnyTimes()
 								handlerFunc(res, req)
-								Expect(res.WriteHeaderInputs).To(Equal([]int{http.StatusBadRequest}))
+								Expect(res.WriteHeaderInputs).To(Equal([]int{http.StatusUnauthorized}))
 								res.WriteOutputs = nil
 							})
 						})
@@ -552,7 +552,7 @@ var _ = Describe("Router", func() {
 									HasCustodianPermissions(gomock.Any(), userID, gomock.Not(userID)).
 									Return(false, nil).AnyTimes()
 								handlerFunc(res, req)
-								Expect(res.WriteHeaderInputs).To(Equal([]int{http.StatusBadRequest}))
+								Expect(res.WriteHeaderInputs).To(Equal([]int{http.StatusUnauthorized}))
 								res.WriteOutputs = nil
 							})
 						})
@@ -707,8 +707,7 @@ var _ = Describe("Router", func() {
 						It("returns custodial profile w/o the unclaimed email", func() {
 							userResults := []user.TrustUser{
 								{
-									User:   *sanitizedUnclaimedCustodialDetails,
-									Emails: []string{"unclaimed-custodial-automation+999@tidepool.org"},
+									User: *sanitizedUnclaimedCustodialDetails,
 									TrustPermissions: user.TrustPermissions{
 										TrustorPermissions: &permission.Permission{
 											permission.Custodian: struct{}{},
@@ -730,11 +729,10 @@ var _ = Describe("Router", func() {
 								HasCustodianPermissions(gomock.Any(), gomock.Any(), gomock.Any()).
 								Return(true, nil).AnyTimes()
 						})
-						It("returns custodial profile with the unclaimed custodial email", func() {
+						It("returns custodial profile without the unclaimed custodial email", func() {
 							userResults := []user.TrustUser{
 								{
-									User:   *unclaimedCustodialDetails,
-									Emails: []string{"unclaimed-custodial-automation+999@tidepool.org"},
+									User: *unclaimedCustodialDetails,
 									TrustPermissions: user.TrustPermissions{
 										TrustorPermissions: &permission.Permission{
 											permission.Custodian: map[string]any{},

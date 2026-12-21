@@ -170,7 +170,7 @@ func (r *Router) GetUsersWithProfiles(res rest.ResponseWriter, req *rest.Request
 					TrustorPermissions: trustPerms.TrustorPermissions,
 				},
 			}
-			if email := sharedUser.Email(); email != "" {
+			if email := sharedUser.Email(); email != "" && !user.IsUnclaimedCustodialEmail(email) {
 				trustUser.Emails = []string{email}
 			}
 			// Users without profiles are also returned in the response but only
