@@ -99,7 +99,7 @@ BUILD=services make build
 make test
 ```
 
-The environment variable `TEST` indicates which package hierarchy to test. If not specified, then all packages are tested. For example,
+The environment variable `TEST` indicates which package hierarchy to test. If not specified, then all packages are tested. For example:
 
 ```
 TEST=user make test
