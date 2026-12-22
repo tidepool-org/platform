@@ -1,6 +1,7 @@
 package clinics
 
 import (
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -108,6 +109,14 @@ func periodDays(name string) (int, bool) {
 	return days, true
 }
 
+// sufficientSingleDayUse reports whether percent, the fraction of a day with CGM data,
+// rounds half to even to at least 70%. That is where the clinic service's TIDE report draws
+// the line for low CGM wear, so a day that qualifies is reported with the time in range
+// percentages the other TIDE categories need.
+func sufficientSingleDayUse(percent float64) bool {
+	return math.RoundToEven(percent*100) >= 70
+}
+
 func exportCGMPeriod(period *types.GlucosePeriod, days int) clinic.CgmPeriodV1 {
 	delta := period.Delta
 	if delta == nil {
@@ -192,7 +201,8 @@ func exportCGMPeriod(period *types.GlucosePeriod, days int) clinic.CgmPeriodV1 {
 
 	// The following provides concessions to allow patient list sorting and filtering according to
 	// certain eligibility requirements, notably:
-	// - TIR percent only is visible in the frontend if >1d of data, or 70% cgm use on single day metrics
+	// - TIR percent only is visible in the frontend if >1d of data, or 70% cgm use on
+	//   single day metrics, rounded half to even as the frontend displays it
 	// - GMI requires >70% cgm use
 	// - All percentages should be nil if 0 TotalRecords, as they would have been before schema v5
 	// - All delta percentages should be nil if both periods do not fulfill their respective requirements above
@@ -213,7 +223,8 @@ func exportCGMPeriod(period *types.GlucosePeriod, days int) clinic.CgmPeriodV1 {
 
 		// if we are storing under 1d, apply 70% rule to TimeIn*
 		// if we are storing over 1d, check for 24h cgm use
-		if (days <= 1 && period.Total.Percent > 0.7) || (days > 1 && period.Total.Minutes > 1440) {
+		if (days <= 1 && sufficientSingleDayUse(period.Total.Percent)) ||
+			(days > 1 && period.Total.Minutes > 1440) {
 			exported.HasTimeInTargetPercent = true
 			exported.TimeInTargetPercent = pointer.FromFloat64(period.Target.Percent)
 
@@ -239,7 +250,8 @@ func exportCGMPeriod(period *types.GlucosePeriod, days int) clinic.CgmPeriodV1 {
 			exported.TimeInAnyHighPercent = pointer.FromFloat64(period.AnyHigh.Percent)
 
 			// add deltas if delta period fulfills requirements as well
-			if (days <= 1 && previousCGMUsePercent > 0.7) || (days > 1 && previousCGMUseMinutes > 1440) {
+			if (days <= 1 && sufficientSingleDayUse(previousCGMUsePercent)) ||
+				(days > 1 && previousCGMUseMinutes > 1440) {
 				exported.TimeInTargetPercentDelta = pointer.FromFloat64(delta.Target.Percent)
 				exported.TimeInLowPercentDelta = pointer.FromFloat64(delta.Low.Percent)
 				exported.TimeInVeryLowPercentDelta = pointer.FromFloat64(delta.VeryLow.Percent)
