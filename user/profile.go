@@ -155,6 +155,7 @@ func (up *Profile) ToLegacyProfile(roles []string, patientEmail string) *LegacyU
 		patientEmail = strings.TrimSpace(patientEmail)
 		if patientEmail != "" && !IsUnclaimedCustodialEmail(patientEmail) {
 			legacyProfile.Emails = []string{patientEmail}
+			legacyProfile.Patient.Email = patientEmail
 		}
 	}
 	// only custodiaL fake child accounts have Patient.FullName set
@@ -226,7 +227,11 @@ type LegacyUserProfile struct {
 	Patient         *LegacyPatientProfile `json:"patient,omitempty"`
 	Clinic          *ClinicProfile        `json:"clinic,omitempty"`
 	MigrationStatus migrationStatus       `json:"-"`
-	Emails          []string              `json:"emails,omitempty"`
+	// Emails is a read-only field that is populated at retrieval time from the
+	// user object. It is used in various places in blip. Unmigrated seagull
+	// profiles will ignore any existing value and instead supply the user's
+	// current email.
+	Emails []string `json:"emails,omitempty"`
 }
 
 type LegacyPatientProfile struct {
@@ -240,6 +245,8 @@ type LegacyPatientProfile struct {
 	IsOtherPerson  jsonBool `json:"isOtherPerson,omitempty"`
 	MRN            string   `json:"mrn,omitempty"`
 	BiologicalSex  string   `json:"biologicalSex,omitempty"`
+	// Email is a read-only field, like [LegacyPatientProfile.Emails] and will be populated on reads. It is used by uploader heance the need for the redundant [LegacyUserProfile.Emails] and [LegacyPatientProfile.Email]
+	Email string `json:"email,omitempty"`
 }
 
 func (l *LegacyPatientProfile) UnmarshalJSON(data []byte) error {

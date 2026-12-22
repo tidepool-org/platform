@@ -797,6 +797,7 @@ var _ = Describe("Router", func() {
 								DiagnosisDate: "2002-03-04",
 								About:         "About me",
 								MRN:           "11223344",
+								Email:         "dev@tidepool.org",
 							},
 							Emails: []string{"dev@tidepool.org"},
 						}

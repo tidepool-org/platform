@@ -167,7 +167,7 @@ func (u *TrustUser) Sanitize(details request.AuthDetails) error {
 	if details == nil || (!details.IsService() && details.UserID() != *u.UserID) {
 		// Note that a TrustUser includes some fields in the user that
 		// [User.Sanitize] wouldn't so it is not called directly as it may clear
-		// out those fields.
+		// out those fields such as EmailVerified.
 
 		if u.TrustorPermissions == nil || len(*u.TrustorPermissions) == 0 {
 			if u.User.Profile != nil {

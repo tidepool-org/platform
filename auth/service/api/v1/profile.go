@@ -5,6 +5,7 @@ import (
 	stdErrs "errors"
 	"maps"
 	"net/http"
+	"sort"
 	"sync"
 
 	"github.com/ant0ine/go-json-rest/rest"
@@ -164,6 +165,21 @@ func (r *Router) GetUsersWithProfiles(res rest.ResponseWriter, req *rest.Request
 			return nil
 		})
 	}
+	// Gatekeeper gets users in group in sorted user id order though it doesn't
+	// seem like seagull makes use of this but will still sort here just to be
+	// sure.
+	sort.Slice(results, func(i, j int) bool {
+		var a string
+		var b string
+		if results[i].UserID != nil {
+			a = *results[i].UserID
+		}
+		if results[j].UserID != nil {
+			b = *results[j].UserID
+		}
+		return a < b
+	})
+
 	if err := group.Wait(); err != nil {
 		r.handleUserOrProfileErr(responder, err)
 		return
