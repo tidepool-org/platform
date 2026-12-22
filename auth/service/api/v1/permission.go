@@ -38,7 +38,7 @@ func (r *Router) requireCustodian(targetParamUserID string, handlerFunc rest.Han
 				return
 			}
 			if !hasPerms {
-				responder.Empty(http.StatusForbidden)
+				responder.Empty(http.StatusUnauthorized)
 				return
 			}
 			handlerFunc(res, req)
@@ -75,7 +75,8 @@ func (r *Router) requireMembership(targetParamUserID string, handlerFunc rest.Ha
 				return
 			}
 			if !hasPerms {
-				responder.Empty(http.StatusForbidden)
+				// Return Unauthorized like seagull did (not Forbidden)
+				responder.Empty(http.StatusUnauthorized)
 				return
 			}
 			handlerFunc(res, req)

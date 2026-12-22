@@ -5,20 +5,15 @@ import (
 	stdErrs "errors"
 	"maps"
 	"net/http"
+	"sort"
 	"sync"
 
 	"github.com/ant0ine/go-json-rest/rest"
 	"golang.org/x/sync/errgroup"
 
-	"github.com/tidepool-org/platform/permission"
 	"github.com/tidepool-org/platform/request"
 	"github.com/tidepool-org/platform/user"
 )
-
-type trustPermissions struct {
-	TrustorPermissions *permission.Permission
-	TrusteePermissions *permission.Permission
-}
 
 func (r *Router) ProfileRoutes() []*rest.Route {
 	return []*rest.Route{
@@ -32,9 +27,11 @@ func (r *Router) ProfileRoutes() []*rest.Route {
 
 		rest.Put("/v1/users/:userId/profile", r.requireCustodian("userId", r.UpdateProfile)),
 		rest.Post("/v1/users/:userId/profile", r.requireCustodian("userId", r.UpdateProfile)),
+		rest.Post("/v1/users/:userId/relaxedprofile", r.requireCustodian("userId", r.UpdateRelaxedProfile)),
 
 		rest.Put("/v1/users/legacy/:userId/profile", r.requireCustodian("userId", r.UpdateLegacyProfile)),
 		rest.Put("/metadata/:userId/profile", r.requireCustodian("userId", r.UpdateLegacyProfile)),
+		rest.Put("/v1/users/:userId/relaxedprofile", r.requireCustodian("userId", r.UpdateRelaxedProfile)),
 
 		rest.Post("/v1/users/legacy/:userId/profile", r.requireCustodian("userId", r.UpdateLegacyProfile)),
 		rest.Post("/metadata/:userId/profile", r.requireCustodian("userId", r.UpdateLegacyProfile)),
@@ -106,7 +103,7 @@ func (r *Router) GetUsersWithProfiles(res rest.ResponseWriter, req *rest.Request
 		return
 	}
 
-	mergedUserPerms := map[string]*trustPermissions{}
+	mergedUserPerms := map[string]*user.TrustPermissions{}
 	trustorPerms, err := r.PermissionsClient().PermissionsGrantedToUser(ctx, targetUserID)
 	if err != nil {
 		responder.InternalServerError(err)
@@ -119,11 +116,12 @@ func (r *Router) GetUsersWithProfiles(res rest.ResponseWriter, req *rest.Request
 		}
 
 		clone := maps.Clone(perms)
-		mergedUserPerms[userID] = &trustPermissions{
+		mergedUserPerms[userID] = &user.TrustPermissions{
 			TrustorPermissions: &clone,
 		}
 	}
 
+	// trusteePerms is the list of users that targetUserID has shared their data with.
 	trusteePerms, err := r.PermissionsClient().PermissionsGrantedByUser(ctx, targetUserID)
 	if err != nil {
 		responder.InternalServerError(err)
@@ -136,7 +134,7 @@ func (r *Router) GetUsersWithProfiles(res rest.ResponseWriter, req *rest.Request
 		}
 
 		if _, ok := mergedUserPerms[userID]; !ok {
-			mergedUserPerms[userID] = &trustPermissions{}
+			mergedUserPerms[userID] = &user.TrustPermissions{}
 		}
 		clone := maps.Clone(perms)
 		mergedUserPerms[userID].TrusteePermissions = &clone
@@ -157,27 +155,31 @@ func (r *Router) GetUsersWithProfiles(res rest.ResponseWriter, req *rest.Request
 				return err
 			}
 			seagullProfile, err := r.getProfile(ctx, userID)
-			if stdErrs.Is(err, user.ErrUserProfileNotFound) || (err == nil && seagullProfile == nil) {
-				return nil
-			}
-			if err != nil {
+			if err != nil && !stdErrs.Is(err, user.ErrUserProfileNotFound) {
 				return err
 			}
-			profile := seagullProfile.ToUserProfile()
-			trustUser := &user.TrustUser{
-				User: *sharedUser,
-				TrustPermissions: user.TrustPermissions{
-					TrusteePermissions: trustPerms.TrusteePermissions,
-					TrustorPermissions: trustPerms.TrustorPermissions,
-				},
-			}
-			trustUser.Profile = profile
+			trustUser := sharedUser.ToTrustUser(seagullProfile, *trustPerms)
 			lock.Lock()
 			results = append(results, trustUser)
 			lock.Unlock()
 			return nil
 		})
 	}
+	// Gatekeeper gets users in group in sorted user id order though it doesn't
+	// seem like seagull makes use of this but will still sort here just to be
+	// sure.
+	sort.Slice(results, func(i, j int) bool {
+		var a string
+		var b string
+		if results[i].UserID != nil {
+			a = *results[i].UserID
+		}
+		if results[j].UserID != nil {
+			b = *results[j].UserID
+		}
+		return a < b
+	})
+
 	if err := group.Wait(); err != nil {
 		r.handleUserOrProfileErr(responder, err)
 		return
@@ -215,7 +217,13 @@ func (r *Router) UpdateLegacyProfile(res rest.ResponseWriter, req *rest.Request)
 		r.handleUserOrProfileErr(responder, err)
 		return
 	}
-	responder.Data(http.StatusOK, profile)
+	updatedProfile, err := r.getSanitizedProfile(ctx, userID)
+	if err != nil {
+		r.handleUserOrProfileErr(responder, err)
+		return
+	}
+
+	responder.Data(http.StatusOK, updatedProfile)
 }
 
 func (r *Router) UpdateProfile(res rest.ResponseWriter, req *rest.Request) {
@@ -229,6 +237,24 @@ func (r *Router) UpdateProfile(res rest.ResponseWriter, req *rest.Request) {
 		return
 	}
 	if err := r.ProfileAccessor().UpdateUserProfile(ctx, userID, profile); err != nil {
+		r.handleUserOrProfileErr(responder, err)
+		return
+	}
+	responder.Data(http.StatusOK, profile)
+}
+
+func (r *Router) UpdateRelaxedProfile(res rest.ResponseWriter, req *rest.Request) {
+	responder := request.MustNewResponder(res, req)
+	ctx := req.Context()
+	userID := req.PathParam("userId")
+	// Decode into type RelaxedProfile for this type to allow for "bad" dates.
+	tempProfile := &user.RelaxedProfile{}
+	if err := request.DecodeRequestBody(req.Request, tempProfile); err != nil {
+		responder.Error(http.StatusBadRequest, err)
+		return
+	}
+	profile := user.Profile(*tempProfile)
+	if err := r.ProfileAccessor().UpdateUserProfile(ctx, userID, &profile); err != nil {
 		r.handleUserOrProfileErr(responder, err)
 		return
 	}

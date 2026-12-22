@@ -143,11 +143,11 @@ var _ = Describe("Router", func() {
 							It("it succeeds if the profile exists", func() {
 								profileAccessor.EXPECT().
 									FindLegacyUserProfile(gomock.Any(), userID).
-									Return(userProfile.ToLegacyProfile(userRoles), nil)
+									Return(userProfile.ToLegacyProfile(userRoles, "dev@tidepool.org"), nil)
 
 								handlerFunc(res, req)
 								Expect(res.WriteHeaderInputs).To(Equal([]int{http.StatusOK}))
-								Expect(json.Marshal(userProfile.ToLegacyProfile(userRoles))).To(MatchJSON(res.WriteInputs[0]))
+								Expect(json.Marshal(userProfile.ToLegacyProfile(userRoles, "dev@tidepool.org"))).To(MatchJSON(res.WriteInputs[0]))
 							})
 
 							It("it includes the clinician object if user is a clinic", func() {
@@ -157,11 +157,11 @@ var _ = Describe("Router", func() {
 								userRoles = []string{user.RoleClinic}
 								profileAccessor.EXPECT().
 									FindLegacyUserProfile(gomock.Any(), userID).
-									Return(userProfile.ToLegacyProfile(userRoles), nil)
+									Return(userProfile.ToLegacyProfile(userRoles, "clinician@tidepool.org"), nil)
 								handlerFunc(res, req)
 								Expect(res.WriteHeaderInputs).To(Equal([]int{http.StatusOK}))
-								Expect(json.Marshal(userProfile.ToLegacyProfile(userRoles))).To(MatchJSON(res.WriteInputs[0]))
-								Expect(userProfile.ToLegacyProfile(userRoles).Clinic).NotTo(BeNil())
+								Expect(json.Marshal(userProfile.ToLegacyProfile(userRoles, "clinician@tidepool.org"))).To(MatchJSON(res.WriteInputs[0]))
+								Expect(userProfile.ToLegacyProfile(userRoles, "clinician@tidepool.org").Clinic).NotTo(BeNil())
 							})
 						})
 
@@ -174,10 +174,10 @@ var _ = Describe("Router", func() {
 							It("retrieves user's own profile", func() {
 								profileAccessor.EXPECT().
 									FindLegacyUserProfile(gomock.Any(), userID).
-									Return(userProfile.ToLegacyProfile(userRoles), nil)
+									Return(userProfile.ToLegacyProfile(userRoles, "dev@tidepool.org"), nil)
 								handlerFunc(res, req)
 								Expect(res.WriteHeaderInputs).To(Equal([]int{http.StatusOK}))
-								Expect(json.Marshal(userProfile.ToLegacyProfile(userRoles))).To(MatchJSON(res.WriteInputs[0]))
+								Expect(json.Marshal(userProfile.ToLegacyProfile(userRoles, "dev@tidepool.org"))).To(MatchJSON(res.WriteInputs[0]))
 							})
 
 							Context("other persons profile", func() {
@@ -199,7 +199,7 @@ var _ = Describe("Router", func() {
 									}
 									sanitizedOtherProfile = &user.LegacyUserProfile{
 										FullName: "Someone Else's Profile",
-										Patient:  &user.LegacyPatientProfile{},
+										Patient:  nil, // Expect no patient object
 									}
 									otherDetails = &user.User{
 										UserID:   pointer.FromString(otherPersonID),
@@ -211,7 +211,7 @@ var _ = Describe("Router", func() {
 										UsersHaveSharingRelationship(gomock.Any(), userID, otherPersonID).
 										Return(false, nil).AnyTimes()
 									handlerFunc(res, req)
-									Expect(res.WriteHeaderInputs).To(Equal([]int{http.StatusForbidden}))
+									Expect(res.WriteHeaderInputs).To(Equal([]int{http.StatusUnauthorized}))
 									res.WriteOutputs = nil
 								})
 								Context("with trustor permissions", func() {
@@ -313,6 +313,9 @@ var _ = Describe("Router", func() {
 								profileAccessor.EXPECT().
 									UpdateLegacyUserProfile(gomock.Any(), userID, gomock.Any()).
 									Return(nil)
+								profileAccessor.EXPECT().
+									FindLegacyUserProfile(gomock.Any(), userID).
+									Return(updatedProfile, nil)
 							})
 
 							It("succeeds", func() {
@@ -332,6 +335,9 @@ var _ = Describe("Router", func() {
 								profileAccessor.EXPECT().
 									UpdateLegacyUserProfile(gomock.Any(), userID, gomock.Any()).
 									Return(nil)
+								profileAccessor.EXPECT().
+									FindLegacyUserProfile(gomock.Any(), userID).
+									Return(updatedProfile, nil)
 								handlerFunc(res, req)
 								Expect(res.WriteHeaderInputs).To(Equal([]int{http.StatusOK}))
 								Expect(json.Marshal(updatedProfile)).To(MatchJSON(res.WriteInputs[0]))
@@ -344,7 +350,7 @@ var _ = Describe("Router", func() {
 									HasCustodianPermissions(gomock.Any(), userID, gomock.Not(userID)).
 									Return(false, nil).AnyTimes()
 								handlerFunc(res, req)
-								Expect(res.WriteHeaderInputs).To(Equal([]int{http.StatusForbidden}))
+								Expect(res.WriteHeaderInputs).To(Equal([]int{http.StatusUnauthorized}))
 								res.WriteOutputs = nil
 							})
 						})
@@ -379,7 +385,7 @@ var _ = Describe("Router", func() {
 							It("it succeeds if the profile exists", func() {
 								profileAccessor.EXPECT().
 									FindLegacyUserProfile(gomock.Any(), userID).
-									Return(userProfile.ToLegacyProfile(userRoles), nil)
+									Return(userProfile.ToLegacyProfile(userRoles, "dev@tidepool.org"), nil)
 								handlerFunc(res, req)
 								Expect(res.WriteHeaderInputs).To(Equal([]int{http.StatusOK}))
 								Expect(json.Marshal(userProfile)).To(MatchJSON(res.WriteInputs[0]))
@@ -395,7 +401,7 @@ var _ = Describe("Router", func() {
 							It("retrieves user's own profile", func() {
 								profileAccessor.EXPECT().
 									FindLegacyUserProfile(gomock.Any(), userID).
-									Return(userProfile.ToLegacyProfile(userRoles), nil)
+									Return(userProfile.ToLegacyProfile(userRoles, "dev@tidepool.org"), nil)
 								handlerFunc(res, req)
 								Expect(res.WriteHeaderInputs).To(Equal([]int{http.StatusOK}))
 								Expect(json.Marshal(userProfile)).To(MatchJSON(res.WriteInputs[0]))
@@ -431,7 +437,7 @@ var _ = Describe("Router", func() {
 										UsersHaveSharingRelationship(gomock.Any(), userID, otherPersonID).
 										Return(false, nil).AnyTimes()
 									handlerFunc(res, req)
-									Expect(res.WriteHeaderInputs).To(Equal([]int{http.StatusForbidden}))
+									Expect(res.WriteHeaderInputs).To(Equal([]int{http.StatusUnauthorized}))
 									res.WriteOutputs = nil
 								})
 								Context("with trustor permissions", func() {
@@ -446,7 +452,7 @@ var _ = Describe("Router", func() {
 											}, nil).AnyTimes()
 										profileAccessor.EXPECT().
 											FindLegacyUserProfile(gomock.Any(), otherPersonID).
-											Return(otherProfile.ToLegacyProfile(otherRoles), nil).AnyTimes()
+											Return(otherProfile.ToLegacyProfile(otherRoles, "other@tidepool.org"), nil).AnyTimes()
 										userAccessor.EXPECT().
 											Get(gomock.Any(), otherPersonID).
 											Return(otherDetails, nil).AnyTimes()
@@ -465,7 +471,7 @@ var _ = Describe("Router", func() {
 											Return(nil, nil).AnyTimes()
 										profileAccessor.EXPECT().
 											FindLegacyUserProfile(gomock.Any(), otherPersonID).
-											Return(otherProfile.ToLegacyProfile(otherRoles), nil).AnyTimes()
+											Return(otherProfile.ToLegacyProfile(otherRoles, "other@tidepool.org"), nil).AnyTimes()
 										userAccessor.EXPECT().
 											Get(gomock.Any(), otherPersonID).
 											Return(otherDetails, nil).AnyTimes()
@@ -546,7 +552,7 @@ var _ = Describe("Router", func() {
 									HasCustodianPermissions(gomock.Any(), userID, gomock.Not(userID)).
 									Return(false, nil).AnyTimes()
 								handlerFunc(res, req)
-								Expect(res.WriteHeaderInputs).To(Equal([]int{http.StatusForbidden}))
+								Expect(res.WriteHeaderInputs).To(Equal([]int{http.StatusUnauthorized}))
 								res.WriteOutputs = nil
 							})
 						})
@@ -572,6 +578,7 @@ var _ = Describe("Router", func() {
 				Context("unclaimed custodial account", func() {
 					var unclaimedCustodialUserID string
 					var unclaimedCustodialProfile user.Profile
+					var unclaimedCustodialLegacyProfile user.LegacyUserProfile
 					var unclaimedCustodialDetails *user.User
 					var sanitizedUnclaimedCustodialDetails *user.User
 					var unclaimedRoles []string
@@ -597,6 +604,15 @@ var _ = Describe("Router", func() {
 							DiagnosisDate: "2002-03-04",
 							About:         "About me",
 							MRN:           "11223344",
+						}
+						unclaimedCustodialLegacyProfile = user.LegacyUserProfile{
+							FullName: "Unclaimed Custodial",
+							Patient: &user.LegacyPatientProfile{
+								Birthday:      "2001-02-03",
+								DiagnosisDate: "2002-03-04",
+								About:         "About me",
+								MRN:           "11223344",
+							},
 						}
 						unclaimedRoles = []string{user.RolePatient}
 						unclaimedCustodialDetails = &user.User{
@@ -647,9 +663,9 @@ var _ = Describe("Router", func() {
 								func(ctx context.Context, id string) (*user.LegacyUserProfile, error) {
 									switch id {
 									case clinicianUserID:
-										return clinicianProfile.ToLegacyProfile(clinicianRoles), nil
+										return clinicianProfile.ToLegacyProfile(clinicianRoles, "clinician@tidepool.org"), nil
 									case unclaimedCustodialUserID:
-										return unclaimedCustodialProfile.ToLegacyProfile(unclaimedRoles), nil
+										return unclaimedCustodialProfile.ToLegacyProfile(unclaimedRoles, "unclaimed-custodial-automation+999@tidepool.org"), nil
 									}
 									return nil, user.ErrUserProfileNotFound
 								}).AnyTimes()
@@ -701,7 +717,8 @@ var _ = Describe("Router", func() {
 						It("returns custodial profile w/o the unclaimed email", func() {
 							userResults := []user.TrustUser{
 								{
-									User: *sanitizedUnclaimedCustodialDetails,
+									User:    *sanitizedUnclaimedCustodialDetails,
+									Profile: &unclaimedCustodialLegacyProfile,
 									TrustPermissions: user.TrustPermissions{
 										TrustorPermissions: &permission.Permission{
 											permission.Custodian: struct{}{},
@@ -723,10 +740,11 @@ var _ = Describe("Router", func() {
 								HasCustodianPermissions(gomock.Any(), gomock.Any(), gomock.Any()).
 								Return(true, nil).AnyTimes()
 						})
-						It("returns custodial profile with the unclaimed custodial email", func() {
+						It("returns custodial profile without the unclaimed custodial email", func() {
 							userResults := []user.TrustUser{
 								{
-									User: *unclaimedCustodialDetails,
+									User:    *unclaimedCustodialDetails,
+									Profile: &unclaimedCustodialLegacyProfile,
 									TrustPermissions: user.TrustPermissions{
 										TrustorPermissions: &permission.Permission{
 											permission.Custodian: map[string]any{},
@@ -743,13 +761,14 @@ var _ = Describe("Router", func() {
 
 				Context("claimed accounts", func() {
 					var userProfile user.Profile
+					var userLegacyProfile *user.LegacyUserProfile
 					var userRoles []string
 					var userDetails *user.User
 					var sanitizedUserDetails *user.User
 					var shareeUserID string
 					var shareeRoles []string
-					var shareeProfile user.Profile
-					var limitedShareeProfile user.Profile
+					var shareeProfile *user.Profile
+					var limitedShareeLegacyProfile *user.LegacyUserProfile
 					var shareeDetails *user.User
 					var limitedShareeDetails *user.User
 					BeforeEach(func() {
@@ -771,6 +790,18 @@ var _ = Describe("Router", func() {
 							About:         "About me",
 							MRN:           "11223344",
 						}
+						userLegacyProfile = &user.LegacyUserProfile{
+							FullName: "Some User Profile",
+							Patient: &user.LegacyPatientProfile{
+								Birthday:      "2001-02-03",
+								DiagnosisDate: "2002-03-04",
+								About:         "About me",
+								MRN:           "11223344",
+								Email:         "dev@tidepool.org",
+							},
+							Emails: []string{"dev@tidepool.org"},
+						}
+
 						userRoles = []string{user.RolePatient}
 						userDetails = &user.User{
 							UserID:        pointer.FromString(userID),
@@ -786,15 +817,14 @@ var _ = Describe("Router", func() {
 							Roles:         &userRoles,
 							Profile:       &userProfile,
 						}
-
-						shareeProfile = user.Profile{
+						shareeProfile = &user.Profile{
 							FullName:      "Someone Else's Profile",
 							Birthday:      "2002-03-04",
 							DiagnosisDate: "2003-04-05",
 							About:         "Not about me",
 							MRN:           "11223346",
 						}
-						limitedShareeProfile = user.Profile{
+						limitedShareeLegacyProfile = &user.LegacyUserProfile{
 							FullName: "Someone Else's Profile",
 						}
 						shareeRoles = []string{user.RolePatient}
@@ -803,14 +833,13 @@ var _ = Describe("Router", func() {
 							Username:      pointer.FromString("sharee@tidepool.org"),
 							EmailVerified: pointer.FromBool(true),
 							Roles:         &shareeRoles,
-							Profile:       &shareeProfile,
+							Profile:       shareeProfile,
 						}
 						limitedShareeDetails = &user.User{
 							UserID:        pointer.FromString(shareeUserID),
 							Username:      pointer.FromString("sharee@tidepool.org"),
 							EmailVerified: pointer.FromBool(true),
 							Roles:         &shareeRoles,
-							Profile:       &limitedShareeProfile,
 						}
 
 						var s string
@@ -833,9 +862,9 @@ var _ = Describe("Router", func() {
 								func(ctx context.Context, id string) (*user.LegacyUserProfile, error) {
 									switch id {
 									case userID:
-										return userProfile.ToLegacyProfile(userRoles), nil
+										return userProfile.ToLegacyProfile(userRoles, "dev@tidepool.org"), nil
 									case shareeUserID:
-										return shareeProfile.ToLegacyProfile(shareeRoles), nil
+										return shareeProfile.ToLegacyProfile(shareeRoles, "dev@tidepool.org"), nil
 									}
 									return nil, user.ErrUserProfileNotFound
 								}).AnyTimes()
@@ -895,7 +924,9 @@ var _ = Describe("Router", func() {
 							It("returns sharer's user info w/ sharee.", func() {
 								userResults := []user.TrustUser{
 									{
-										User: *userDetails,
+										User:    *userDetails,
+										Profile: userLegacyProfile,
+										Emails:  []string{"dev@tidepool.org"},
 										TrustPermissions: user.TrustPermissions{
 											TrustorPermissions: &permission.Permission{
 												permission.Read: map[string]any{},
@@ -924,7 +955,9 @@ var _ = Describe("Router", func() {
 							It("returns sharer's full user info w/ sharee.", func() {
 								userResults := []user.TrustUser{
 									{
-										User: *sanitizedUserDetails,
+										User:    *sanitizedUserDetails,
+										Profile: userLegacyProfile,
+										Emails:  []string{"dev@tidepool.org"},
 										TrustPermissions: user.TrustPermissions{
 											TrustorPermissions: &permission.Permission{
 												permission.Read: struct{}{},
@@ -998,7 +1031,9 @@ var _ = Describe("Router", func() {
 							It("returns full sharer details if service", func() {
 								userResults := []user.TrustUser{
 									{
-										User: *userDetails,
+										User:    *userDetails,
+										Emails:  []string{"dev@tidepool.org"},
+										Profile: userLegacyProfile,
 										TrustPermissions: user.TrustPermissions{
 											TrustorPermissions: &permission.Permission{
 												permission.Read: struct{}{},
@@ -1024,10 +1059,12 @@ var _ = Describe("Router", func() {
 											return granteeID == grantorID || (grantorID == userID && granteeID == shareeUserID), nil
 										}).AnyTimes()
 							})
-							It("returns sharer's limited user info w/ sharee", func() {
+							It("returns sharer's sanitized user info along with profile w/ sharee", func() {
 								userResults := []user.TrustUser{
 									{
-										User: *sanitizedUserDetails,
+										User:    *sanitizedUserDetails,
+										Profile: userLegacyProfile,
+										Emails:  []string{"dev@tidepool.org"},
 										TrustPermissions: user.TrustPermissions{
 											TrustorPermissions: &permission.Permission{
 												permission.Read: struct{}{},
@@ -1048,7 +1085,9 @@ var _ = Describe("Router", func() {
 
 								userResults := []user.TrustUser{
 									{
-										User: *limitedShareeDetails,
+										User:    *limitedShareeDetails,
+										Emails:  []string{"sharee@tidepool.org"},
+										Profile: limitedShareeLegacyProfile,
 										TrustPermissions: user.TrustPermissions{
 											TrusteePermissions: &permission.Permission{
 												permission.Read: struct{}{},

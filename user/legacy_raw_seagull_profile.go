@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/tidepool-org/platform/pointer"
@@ -32,8 +33,11 @@ type LegacySeagullDocument struct {
 	MigrationErrorTime *time.Time `bson:"_migrationErrorTime,omitempty"`
 }
 
-// ToLegacyProfile returns an object that is suitable as a JSON response - ie, the profile is not just a stringified JSON blob.
-func (doc *LegacySeagullDocument) ToLegacyProfile() (*LegacyUserProfile, error) {
+// ToLegacyProfile returns a legacy profile object that is suitable as a JSON
+// response - ie, the profile is not just a stringified JSON blob. It takes an
+// input patientEmail because some clients expect the email field to be within the
+// profile.patient.emails field but that is not always populated.
+func (doc *LegacySeagullDocument) ToLegacyProfile(patientEmail string) (*LegacyUserProfile, error) {
 	valueObj, err := extractSeagullValue(doc.Value)
 	if err != nil {
 		return nil, err
@@ -64,6 +68,11 @@ func (doc *LegacySeagullDocument) ToLegacyProfile() (*LegacyUserProfile, error) 
 	}
 
 	legacyProfile.MigrationStatus = doc.MigrationStatus()
+	patientEmail = strings.ToLower(patientEmail)
+	if legacyProfile.Patient != nil && patientEmail != "" && !IsUnclaimedCustodialEmail(patientEmail) {
+		legacyProfile.Emails = []string{patientEmail}
+		legacyProfile.Patient.Email = patientEmail
+	}
 	return &legacyProfile, nil
 }
 
