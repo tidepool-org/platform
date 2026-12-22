@@ -23,8 +23,9 @@ cache:
     - $HOME/.cache/go-build
 
 before_install:
-  # Remove broken RabbitMQ repos
+  # Remove broken RabbitMQ and Redis repos that come with the Travis image (not used by this build)
   - sudo rm -f /etc/apt/sources.list.d/rabbitmq*
+  - sudo rm -f /etc/apt/sources.list.d/*redis*
   - sudo apt-get update
   - sudo apt-get install --allow-downgrades -y docker-buildx-plugin mongodb-org=${MONGODB} mongodb-org-database=${MONGODB} mongodb-org-server=${MONGODB} mongodb-mongosh=${MONGOSH} mongodb-org-mongos=${MONGODB} mongodb-org-tools
   - mkdir -p /var/ramfs/mongodb/data
