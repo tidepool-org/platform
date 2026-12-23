@@ -5,7 +5,9 @@ import (
 	"testing"
 
 	. "github.com/onsi/gomega"
+	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/integration/mtest"
+	"go.mongodb.org/mongo-driver/mongo/options"
 
 	consentStoreMongo "github.com/tidepool-org/platform/consent/store/mongo"
 	"github.com/tidepool-org/platform/log"
@@ -19,7 +21,7 @@ func TestListWithFailingCursor(t *testing.T) {
 		g := NewWithT(mt.T)
 		ctx := log.NewContextWithLogger(context.Background(), logTest.NewLogger())
 		repo := &consentStoreMongo.ConsentRepository{
-			Repository: storeStructuredMongo.NewRepository(mt.Coll),
+			Repository: newRepository(g, mt.Coll),
 		}
 
 		ns := mt.DB.Name() + "." + mt.Coll.Name()
@@ -43,7 +45,7 @@ func TestListConsentRecordsWithFailingCursor(t *testing.T) {
 		g := NewWithT(mt.T)
 		ctx := log.NewContextWithLogger(context.Background(), logTest.NewLogger())
 		repo := &consentStoreMongo.ConsentRecordRepository{
-			Repository: storeStructuredMongo.NewRepository(mt.Coll),
+			Repository: newRepository(g, mt.Coll),
 		}
 
 		ns := mt.DB.Name() + "." + mt.Coll.Name()
@@ -59,4 +61,12 @@ func TestListConsentRecordsWithFailingCursor(t *testing.T) {
 		_, err := repo.ListConsentRecords(ctx, "user-1", nil, nil)
 		g.Expect(err).To(MatchError(ContainSubstring("cursor killed mid-iteration")))
 	})
+}
+
+func newRepository(g Gomega, collection *mongo.Collection) *storeStructuredMongo.Repository {
+	serverTimeoutClient, err := storeStructuredMongo.NewServerTimeoutClient(options.Client())
+	g.Expect(err).ToNot(HaveOccurred())
+	repository, err := storeStructuredMongo.NewRepository(collection, serverTimeoutClient)
+	g.Expect(err).ToNot(HaveOccurred())
+	return repository
 }

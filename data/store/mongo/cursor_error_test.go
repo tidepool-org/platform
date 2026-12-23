@@ -5,7 +5,9 @@ import (
 	"testing"
 
 	. "github.com/onsi/gomega"
+	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/integration/mtest"
+	"go.mongodb.org/mongo-driver/mongo/options"
 
 	"github.com/tidepool-org/platform/data"
 	dataStoreMongo "github.com/tidepool-org/platform/data/store/mongo"
@@ -21,7 +23,7 @@ func TestUnarchiveDeviceDataWithFailingAggregate(t *testing.T) {
 		g := NewWithT(mt.T)
 		ctx := log.NewContextWithLogger(context.Background(), logTest.NewLogger())
 		repo := &dataStoreMongo.DatumRepository{
-			Repository: storeStructuredMongo.NewRepository(mt.Coll),
+			Repository: newRepository(g, mt.Coll),
 		}
 
 		dataSet := &data.DataSet{
@@ -38,4 +40,12 @@ func TestUnarchiveDeviceDataWithFailingAggregate(t *testing.T) {
 		err := repo.UnarchiveDeviceDataUsingHashesFromDataSet(ctx, dataSet)
 		g.Expect(err).To(MatchError(ContainSubstring("aggregate failed")))
 	})
+}
+
+func newRepository(g Gomega, collection *mongo.Collection) *storeStructuredMongo.Repository {
+	serverTimeoutClient, err := storeStructuredMongo.NewServerTimeoutClient(options.Client())
+	g.Expect(err).ToNot(HaveOccurred())
+	repository, err := storeStructuredMongo.NewRepository(collection, serverTimeoutClient)
+	g.Expect(err).ToNot(HaveOccurred())
+	return repository
 }

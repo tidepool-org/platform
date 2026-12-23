@@ -14,7 +14,9 @@ import (
 
 // deviceTokenRepo implements devicetokens.Repository, writing data to a
 // MongoDB collection.
-type deviceTokenRepo structuredmongo.Repository
+type deviceTokenRepo struct {
+	*structuredmongo.Repository
+}
 
 // Upsert will create or update the given Config.
 func (r *deviceTokenRepo) Upsert(ctx context.Context, doc *devicetokens.Document) error {
@@ -38,8 +40,7 @@ func (r *deviceTokenRepo) Upsert(ctx context.Context, doc *devicetokens.Document
 
 // EnsureIndexes to maintain index constraints.
 func (r *deviceTokenRepo) EnsureIndexes() error {
-	repo := structuredmongo.Repository(*r)
-	return (&repo).CreateAllIndexes(context.Background(), []mongo.IndexModel{
+	return r.CreateAllIndexes(context.Background(), []mongo.IndexModel{
 		{
 			Keys: bson.D{
 				{Key: "userId", Value: 1},

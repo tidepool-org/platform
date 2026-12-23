@@ -9,6 +9,7 @@ import (
 	"github.com/tidepool-org/platform/errors"
 	"github.com/tidepool-org/platform/log"
 	"github.com/tidepool-org/platform/pointer"
+	"github.com/tidepool-org/platform/request"
 	"github.com/tidepool-org/platform/structure"
 	"github.com/tidepool-org/platform/work"
 )
@@ -164,13 +165,21 @@ func (m *mixin) UpdateDataSet(dataSetUpdate *data.DataSetUpdate) *work.ProcessRe
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(m.Context()), 10*time.Second)
 	defer cancel()
 
-	if dataSt, err := m.dataSetClient.UpdateDataSet(ctx, *m.dataSet.ID, nil, dataSetUpdate); err != nil {
+	// Conditioned on the revision read, so a concurrent writer cannot be overwritten
+	condition := request.NewConditionWithRevision(pointer.From(m.dataSet.Revision))
+	if dataSt, err := m.dataSetClient.UpdateDataSet(ctx, *m.dataSet.ID, condition, dataSetUpdate); err != nil {
 		return m.Failing(errors.Wrap(err, "unable to update data set"))
-	} else if dataSt == nil {
-		return m.Failed(errors.New("data set is missing"))
-	} else {
+	} else if dataSt != nil {
 		return m.SetDataSet(dataSt)
 	}
+
+	// No match is a conflict with a concurrent writer, unless the data set is gone, which no retry resolves
+	if dataSt, err := m.dataSetClient.GetDataSet(ctx, *m.dataSet.ID); err != nil {
+		return m.Failing(errors.Wrap(err, "unable to get data set"))
+	} else if dataSt == nil {
+		return m.Failed(errors.New("data set is missing"))
+	}
+	return m.Failing(errors.Wrap(data.ErrorDataSetUpdateConflict(), "unable to update data set"))
 }
 
 func (m *mixin) HasWorkMetadata() bool {
