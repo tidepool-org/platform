@@ -6,6 +6,7 @@ const (
 	ErrorCodeTypeNotBool      = "type-not-bool"
 	ErrorCodeTypeNotFloat64   = "type-not-float64"
 	ErrorCodeTypeNotInt       = "type-not-int"
+	ErrorCodeTypeNotInt64     = "type-not-int64"
 	ErrorCodeTypeNotString    = "type-not-string"
 	ErrorCodeTypeNotTime      = "type-not-time"
 	ErrorCodeTypeNotObject    = "type-not-object"
@@ -25,6 +26,10 @@ func ErrorTypeNotFloat64(value interface{}) error {
 
 func ErrorTypeNotInt(value interface{}) error {
 	return errors.Preparedf(ErrorCodeTypeNotInt, "type is not int", "type is not int, but %T", value)
+}
+
+func ErrorTypeNotInt64(value interface{}) error {
+	return errors.Preparedf(ErrorCodeTypeNotInt64, "type is not int64", "type is not int64, but %T", value)
 }
 
 func ErrorTypeNotString(value interface{}) error {
