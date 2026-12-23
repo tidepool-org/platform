@@ -24,7 +24,7 @@ type DataSetAccessor interface {
 	ListUserDataSets(ctx context.Context, userID string, filter *DataSetFilter, pagination *page.Pagination) (DataSets, error)
 	CreateUserDataSet(ctx context.Context, userID string, create *DataSetCreate) (*DataSet, error)
 	GetDataSet(ctx context.Context, id string) (*DataSet, error)
-	UpdateDataSet(ctx context.Context, id string, update *DataSetUpdate) (*DataSet, error)
+	UpdateDataSet(ctx context.Context, id string, condition *request.Condition, update *DataSetUpdate) (*DataSet, error)
 	DeleteDataSet(ctx context.Context, id string) error
 }
 
@@ -51,9 +51,12 @@ const (
 	TimeProcessingNone                   = "none"
 	TimeProcessingUTCBootstrapping       = "utc-bootstrapping" // TODO: Rename to utc-bootstrap or alternative
 
+	RevisionMinimum        = 0
 	TimeZoneOffsetMaximum  = 7 * 24 * 60  // TODO: Fix! Limit to reasonable values
 	TimeZoneOffsetMinimum  = -7 * 24 * 60 // TODO: Fix! Limit to reasonable values
 	VersionInternalMinimum = 0
+
+	ErrorCodeDataSetUpdateConflict = "data-set-update-conflict"
 
 	VersionLengthMinimum = 5
 )
@@ -228,6 +231,8 @@ func (d *DataSetCreate) Normalize(normalizer structure.Normalizer) {
 	}
 }
 
+// DataSetUpdate changes a data set. Metadata replaces the data set's metadata wholesale; it is neither parsed from a
+// request nor sent by the HTTP client.
 type DataSetUpdate struct {
 	Active             *bool                   `json:"-"`
 	DeviceID           *string                 `json:"deviceId,omitempty"`
@@ -238,6 +243,7 @@ type DataSetUpdate struct {
 	Time               *time.Time              `json:"time,omitempty"`
 	TimeZoneName       *string                 `json:"timezone,omitempty"`
 	TimeZoneOffset     *int                    `json:"timezoneOffset,omitempty"`
+	Metadata           *map[string]any         `json:"-"`
 }
 
 func NewDataSetUpdate() *DataSetUpdate {
@@ -262,11 +268,13 @@ func (d *DataSetUpdate) Validate(validator structure.Validator) {
 	validator.Time("time", d.Time).NotZero()
 	validator.String("timezone", d.TimeZoneName).Using(timeZone.NameValidator)
 	validator.Int("timezoneOffset", d.TimeZoneOffset).InRange(-12*60, 14*60)
+	validator.Object("metadata", d.Metadata).SizeLessThanOrEqualTo(metadata.MetadataSizeMaximum)
 }
 
 func (d *DataSetUpdate) IsEmpty() bool {
 	return d.Active == nil && d.DeviceID == nil && d.DeviceModel == nil && d.DeviceSerialNumber == nil &&
-		d.Deduplicator == nil && d.State == nil && d.Time == nil && d.TimeZoneName == nil && d.TimeZoneOffset == nil
+		d.Deduplicator == nil && d.State == nil && d.Time == nil && d.TimeZoneName == nil && d.TimeZoneOffset == nil &&
+		d.Metadata == nil
 }
 
 func NewSetID() string {
@@ -294,6 +302,15 @@ func ErrorValueStringAsSetIDNotValid(value string) error {
 	return errors.Preparedf(structureValidator.ErrorCodeValueNotValid, "value is not valid", "value %q is not valid as data set id", value)
 }
 
+func ErrorDataSetUpdateConflict() error {
+	return errors.Prepared(ErrorCodeDataSetUpdateConflict, "data set update conflict", "data set was modified or deleted since it was read")
+}
+
+// IsErrorDataSetUpdateConflict reports whether the error, or its cause, is a data set update conflict.
+func IsErrorDataSetUpdateConflict(err error) bool {
+	return err != nil && errors.Code(errors.Cause(err)) == ErrorCodeDataSetUpdateConflict
+}
+
 var setIDExpression = regexp.MustCompile("^(upid_[0-9a-f]{12}|upid_[0-9a-f]{32}|[0-9a-f]{32})$") // TODO: Want just "[0-9a-f]{32}"
 
 type DataSet struct {
@@ -318,10 +335,12 @@ type DataSet struct {
 	DeviceTags          *[]string               `json:"deviceTags,omitempty" bson:"deviceTags,omitempty"`
 	DeviceTime          *string                 `json:"deviceTime,omitempty" bson:"deviceTime,omitempty"`
 	ID                  *string                 `json:"id,omitempty" bson:"id,omitempty"`
+	Metadata            map[string]any          `json:"-" bson:"metadata,omitempty"`
 	ModifiedTime        *time.Time              `json:"modifiedTime,omitempty" bson:"modifiedTime,omitempty"`
 	ModifiedUserID      *string                 `json:"modifiedUserId,omitempty" bson:"modifiedUserId,omitempty"`
 	Payload             *metadata.Metadata      `json:"payload,omitempty" bson:"payload,omitempty"`
 	Provenance          *Provenance             `json:"-" bson:"provenance,omitempty"`
+	Revision            int                     `json:"revision,omitempty" bson:"revision,omitempty"`
 	State               *string                 `json:"-" bson:"_state,omitempty"` // TODO: Should this be returned in JSON? I think so.
 	Time                *time.Time              `json:"time,omitempty" bson:"time,omitempty"`
 	TimeProcessing      *string                 `json:"timeProcessing,omitempty" bson:"timeProcessing,omitempty"`
@@ -478,7 +497,9 @@ func (d *DataSet) Validate(validator structure.Validator) {
 	if validator.Origin() <= structure.OriginStore {
 		validator.String("_userId", d.UserID).Exists().Using(user.IDValidator)
 		validator.Int("_version", &d.VersionInternal).Exists().GreaterThanOrEqualTo(VersionInternalMinimum)
+		validator.Int("revision", &d.Revision).GreaterThanOrEqualTo(RevisionMinimum)
 	}
+	validator.Object("metadata", &d.Metadata).SizeLessThanOrEqualTo(metadata.MetadataSizeMaximum)
 
 	validator.String("version", d.Version).LengthGreaterThanOrEqualTo(VersionLengthMinimum)
 }

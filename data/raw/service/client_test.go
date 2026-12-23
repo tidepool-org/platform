@@ -4,6 +4,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
+	"github.com/tidepool-org/platform/sort"
+
 	"bytes"
 	"context"
 
@@ -63,8 +65,9 @@ var _ = Describe("Client", func() {
 				}
 				pagination := &page.Pagination{Page: test.RandomInt()}
 				expected := []*dataRaw.Raw{{ID: test.RandomString()}}
-				mockStore.EXPECT().List(ctx, userID, filter, pagination).Return(expected, nil)
-				Expect(clnt.List(ctx, userID, filter, pagination)).To(Equal(expected))
+				sorts := &sort.Sorts{sort.NewSort(dataRaw.SortFieldSequence, sort.DirectionAscending)}
+				mockStore.EXPECT().List(ctx, userID, filter, sorts, pagination).Return(expected, nil)
+				Expect(clnt.List(ctx, userID, filter, sorts, pagination)).To(Equal(expected))
 			})
 		})
 

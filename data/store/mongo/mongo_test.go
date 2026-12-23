@@ -2,9 +2,12 @@ package mongo_test
 
 import (
 	"context"
+	"errors"
 	"math/rand"
 	"sync"
 	"time"
+
+	"github.com/tidepool-org/platform/sort"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -21,17 +24,26 @@ import (
 	dataStoreMongo "github.com/tidepool-org/platform/data/store/mongo"
 	dataTest "github.com/tidepool-org/platform/data/test"
 	"github.com/tidepool-org/platform/data/types"
+	dataTypesBasalAutomated "github.com/tidepool-org/platform/data/types/basal/automated"
+	dataTypesBasalAutomatedTest "github.com/tidepool-org/platform/data/types/basal/automated/test"
+	dataTypesBasalScheduled "github.com/tidepool-org/platform/data/types/basal/scheduled"
 	glucoseDatum "github.com/tidepool-org/platform/data/types/blood/glucose"
 	"github.com/tidepool-org/platform/data/types/blood/glucose/continuous"
 	"github.com/tidepool-org/platform/data/types/blood/glucose/selfmonitored"
 	"github.com/tidepool-org/platform/data/types/bolus"
+	dataTypesDeviceStatus "github.com/tidepool-org/platform/data/types/device/status"
+	dataTypesDeviceStatusTest "github.com/tidepool-org/platform/data/types/device/status/test"
+	dataTypesSettingsPump "github.com/tidepool-org/platform/data/types/settings/pump"
+	dataTypesSettingsPumpTest "github.com/tidepool-org/platform/data/types/settings/pump/test"
 	dataTypesTest "github.com/tidepool-org/platform/data/types/test"
 	"github.com/tidepool-org/platform/log"
 	logTest "github.com/tidepool-org/platform/log/test"
 	"github.com/tidepool-org/platform/page"
 	"github.com/tidepool-org/platform/pointer"
+	storeStructured "github.com/tidepool-org/platform/store/structured"
 	storeStructuredMongoTest "github.com/tidepool-org/platform/store/structured/mongo/test"
 	"github.com/tidepool-org/platform/test"
+	"github.com/tidepool-org/platform/times"
 	userTest "github.com/tidepool-org/platform/user/test"
 )
 
@@ -225,6 +237,7 @@ func DataSetDatumAsInterface(dataSetDatum data.Datum) interface{} {
 	// compare them and make sure they're within a time.Duration threshold of
 	// each other outside of this function.
 	delete(dataSetDatumAsInterface, "modifiedTime")
+	delete(dataSetDatumAsInterface, "revision") // Every update bumps it, so it is projected out of the stored data too
 	return dataSetDatumAsInterface
 }
 
@@ -330,6 +343,13 @@ var _ = Describe("Mongo", Label("mongodb", "slow", "integration"), func() {
 						"Name": Equal("UserIdOriginId"),
 						"PartialFilterExpression": Equal(bson.D{
 							{Key: "origin.id", Value: bson.D{{Key: "$exists", Value: true}}},
+						}),
+					}),
+					MatchFields(IgnoreExtras, Fields{
+						"Key":  Equal(storeStructuredMongoTest.MakeKeySlice("_userId", "revisions.provenance.dataRaw.id")),
+						"Name": Equal("UserIdRevisionsProvenanceDataRawId"),
+						"PartialFilterExpression": Equal(bson.D{
+							{Key: "revisions.provenance.dataRaw.id", Value: bson.D{{Key: "$exists", Value: true}}},
 						}),
 					}),
 					MatchFields(IgnoreExtras, Fields{
@@ -724,34 +744,40 @@ var _ = Describe("Mongo", Label("mongodb", "slow", "integration"), func() {
 					})
 
 					It("returns an error if the context is missing", func() {
-						result, err := repository.UpdateDataSet(nil, id, update)
+						result, err := repository.UpdateDataSet(nil, id, nil, update)
 						Expect(err).To(MatchError("context is missing"))
 						Expect(result).To(BeNil())
 					})
 
 					It("returns an error if the id is missing", func() {
 						id = ""
-						result, err := repository.UpdateDataSet(ctx, id, update)
+						result, err := repository.UpdateDataSet(ctx, id, nil, update)
 						Expect(err).To(MatchError("id is missing"))
 						Expect(result).To(BeNil())
 					})
 
 					It("returns an error if the id is invalid", func() {
 						id = "invalid"
-						result, err := repository.UpdateDataSet(ctx, id, update)
+						result, err := repository.UpdateDataSet(ctx, id, nil, update)
 						Expect(err).To(MatchError("id is invalid"))
 						Expect(result).To(BeNil())
 					})
 
+					It("returns an error if the condition is invalid", func() {
+						result, err := repository.UpdateDataSet(ctx, id, storeStructured.NewConditionWithRevision(pointer.FromInt(-1)), update)
+						Expect(err).To(MatchError("condition is invalid; value -1 is not greater than or equal to 0"))
+						Expect(result).To(BeNil())
+					})
+
 					It("returns an error if the update is missing", func() {
-						result, err := repository.UpdateDataSet(ctx, id, nil)
+						result, err := repository.UpdateDataSet(ctx, id, nil, nil)
 						Expect(err).To(MatchError("update is missing"))
 						Expect(result).To(BeNil())
 					})
 
 					It("returns an error if the update is invalid", func() {
 						update.DeviceID = pointer.FromString("")
-						result, err := repository.UpdateDataSet(ctx, id, update)
+						result, err := repository.UpdateDataSet(ctx, id, nil, update)
 						Expect(err).To(MatchError("update is invalid; value is empty"))
 						Expect(result).To(BeNil())
 					})
@@ -784,7 +810,7 @@ var _ = Describe("Mongo", Label("mongodb", "slow", "integration"), func() {
 
 							It("returns nil when the id does not exist", func() {
 								id = dataTest.RandomDataSetID()
-								Expect(repository.UpdateDataSet(ctx, id, update)).To(BeNil())
+								Expect(repository.UpdateDataSet(ctx, id, nil, update)).To(BeNil())
 							})
 
 							It("updates modified time when updated", func() {
@@ -792,10 +818,104 @@ var _ = Describe("Mongo", Label("mongodb", "slow", "integration"), func() {
 								Expect(err).ToNot(HaveOccurred())
 								dataSet.Time = pointer.FromTime(newTime)
 								dataSet.ModifiedTime = pointer.FromTime(time.Now().UTC().Truncate(time.Millisecond))
+								dataSet.Revision++
 								update.Time = pointer.FromTime(newTime)
-								_, err = repository.UpdateDataSet(ctx, id, update)
+								_, err = repository.UpdateDataSet(ctx, id, nil, update)
 								Expect(err).ToNot(HaveOccurred())
 								ValidateDataSetWithModifiedThreshold(dataSetCollection, bson.M{"uploadId": dataSet.UploadID}, bson.M{}, time.Second, dataSet)
+							})
+
+							It("replaces the metadata and increments the revision", func() {
+								update.Metadata = &map[string]any{"owner": "work", "count": 2.0}
+								result, err := repository.UpdateDataSet(ctx, id, nil, update)
+								Expect(err).ToNot(HaveOccurred())
+								Expect(result).ToNot(BeNil())
+								Expect(result.Metadata).To(Equal(*update.Metadata))
+								Expect(result.Revision).To(Equal(dataSet.Revision + 1))
+							})
+
+							Context("with a condition", func() {
+								It("updates when the revision matches", func() {
+									update.Metadata = &map[string]any{"owner": "work"}
+									result, err := repository.UpdateDataSet(ctx, id, storeStructured.NewConditionWithRevision(pointer.FromInt(dataSet.Revision)), update)
+									Expect(err).ToNot(HaveOccurred())
+									Expect(result).ToNot(BeNil())
+									Expect(result.Revision).To(Equal(dataSet.Revision + 1))
+									Expect(result.Metadata).To(Equal(*update.Metadata))
+								})
+
+								It("updates at revision zero a data set the platform never wrote", func() {
+									_, err := dataSetCollection.UpdateOne(ctx, bson.M{"uploadId": id}, bson.M{"$unset": bson.M{"revision": 1}})
+									Expect(err).ToNot(HaveOccurred())
+									update.Metadata = &map[string]any{"owner": "work"}
+									result, err := repository.UpdateDataSet(ctx, id, storeStructured.NewConditionWithRevision(pointer.FromInt(0)), update)
+									Expect(err).ToNot(HaveOccurred())
+									Expect(result).ToNot(BeNil())
+									Expect(result.Revision).To(Equal(1))
+									Expect(result.Metadata).To(Equal(*update.Metadata))
+								})
+
+								It("returns nil and changes nothing when the revision does not match", func() {
+									update.Metadata = &map[string]any{"owner": "stale"}
+									result, err := repository.UpdateDataSet(ctx, id, storeStructured.NewConditionWithRevision(pointer.FromInt(dataSet.Revision+1)), update)
+									Expect(err).ToNot(HaveOccurred())
+									Expect(result).To(BeNil())
+									ValidateDataSet(dataSetCollection, bson.M{"uploadId": dataSet.UploadID}, bson.M{}, dataSet)
+								})
+
+								It("updates with the revision read after an update and refuses the one before", func() {
+									update.State = pointer.FromString("closed")
+									updated, err := repository.UpdateDataSet(ctx, id, storeStructured.NewConditionWithRevision(pointer.FromInt(dataSet.Revision)), update)
+									Expect(err).ToNot(HaveOccurred())
+									Expect(updated).ToNot(BeNil())
+
+									stale := &data.DataSetUpdate{State: pointer.FromString("open")}
+									result, err := repository.UpdateDataSet(ctx, id, storeStructured.NewConditionWithRevision(pointer.FromInt(dataSet.Revision)), stale)
+									Expect(err).ToNot(HaveOccurred())
+									Expect(result).To(BeNil())
+
+									current := &data.DataSetUpdate{State: pointer.FromString("open")}
+									result, err = repository.UpdateDataSet(ctx, id, storeStructured.NewConditionWithRevision(pointer.FromInt(updated.Revision)), current)
+									Expect(err).ToNot(HaveOccurred())
+									Expect(result).ToNot(BeNil())
+									Expect(result.Revision).To(Equal(updated.Revision + 1))
+									Expect(*result.State).To(Equal("open"))
+
+									logger.AssertDebug("DataSetRepository.UpdateDataSet", log.Fields{"id": id, "update": update})
+								})
+
+								It("lets exactly one of several concurrent conditional updates through", func() {
+									const count = 10
+									var waitGroup sync.WaitGroup
+									var mutex sync.Mutex
+									var succeeded []int
+									for index := range count {
+										waitGroup.Add(1)
+										go func() {
+											defer GinkgoRecover()
+											defer waitGroup.Done()
+											concurrent := &data.DataSetUpdate{
+												Metadata: &map[string]any{"winner": float64(index)},
+											}
+											result, err := repository.UpdateDataSet(ctx, id, storeStructured.NewConditionWithRevision(pointer.FromInt(dataSet.Revision)), concurrent)
+											Expect(err).ToNot(HaveOccurred())
+											if result != nil {
+												mutex.Lock()
+												succeeded = append(succeeded, index)
+												mutex.Unlock()
+											}
+										}()
+									}
+									waitGroup.Wait()
+									Expect(succeeded).To(HaveLen(1))
+
+									result, err := repository.GetDataSet(ctx, id)
+									Expect(err).ToNot(HaveOccurred())
+									Expect(result.Metadata).To(Equal(map[string]any{"winner": float64(succeeded[0])}))
+									Expect(result.Revision).To(Equal(dataSet.Revision + 1))
+
+									Expect(repository.UpdateDataSet(ctx, id, nil, update)).ToNot(BeNil())
+								})
 							})
 						})
 
@@ -808,7 +928,7 @@ var _ = Describe("Mongo", Label("mongodb", "slow", "integration"), func() {
 
 							It("returns nil when the id does not exist", func() {
 								id = dataTest.RandomDataSetID()
-								Expect(repository.UpdateDataSet(ctx, id, update)).To(BeNil())
+								Expect(repository.UpdateDataSet(ctx, id, nil, update)).To(BeNil())
 							})
 						})
 
@@ -818,7 +938,7 @@ var _ = Describe("Mongo", Label("mongodb", "slow", "integration"), func() {
 							ValidateDataSet(dataSetCollection, bson.M{"modifiedTime": bson.M{"$exists": true}}, bson.M{}, dataSetExistingOther, dataSetExistingOne, dataSetExistingTwo, dataSet)
 							update = data.NewDataSetUpdate()
 							update.State = pointer.FromString("closed")
-							result, err := repository.UpdateDataSet(ctx, id, update)
+							result, err := repository.UpdateDataSet(ctx, id, nil, update)
 							Expect(err).ToNot(HaveOccurred())
 							Expect(result).ToNot(BeNil())
 							Expect(result.State).ToNot(BeNil())
@@ -854,6 +974,576 @@ var _ = Describe("Mongo", Label("mongodb", "slow", "integration"), func() {
 						dataSetExistingOneData = NewDataSetData(deviceID)
 						dataSetExistingTwoData = NewDataSetData(deviceID)
 						dataSetData = NewDataSetData(deviceID)
+					})
+
+					activeDatum := func(datum data.Datum, base *types.Base, tm time.Time) data.Datum {
+						base.Active = true
+						base.DeletedTime = nil
+						base.DeletedUserID = nil
+						base.Time = pointer.FromTime(tm)
+						return datum
+					}
+					newPump := func(tm time.Time) *dataTypesSettingsPump.Pump {
+						datum := dataTypesSettingsPumpTest.NewPump(pointer.FromString("mg/dL"))
+						activeDatum(datum, &datum.Base, tm)
+						return datum
+					}
+					newStatus := func(tm time.Time) *dataTypesDeviceStatus.Status {
+						datum := dataTypesDeviceStatusTest.NewStatus()
+						activeDatum(datum, &datum.Base, tm)
+						return datum
+					}
+
+					Context("GetFirstDataSetDatum", func() {
+						var tm time.Time
+
+						BeforeEach(func() {
+							tm = time.Now().UTC().Truncate(time.Millisecond).Add(-time.Hour)
+						})
+
+						pumpSettingsFilter := func() *data.DataFilter {
+							return &data.DataFilter{Type: pointer.FromString("pumpSettings")}
+						}
+
+						timeSort := func(direction string) *sort.Sorts {
+							return &sort.Sorts{sort.NewSort(data.DataSortFieldTime, direction)}
+						}
+
+						It("returns an error when the context is missing", func() {
+							datum, err := repository.GetFirstDataSetDatum(nil, dataSet, pumpSettingsFilter(), timeSort(sort.DirectionDescending))
+							Expect(err).To(MatchError("context is missing"))
+							Expect(datum).To(BeNil())
+						})
+
+						It("returns an error when the data set is missing", func() {
+							datum, err := repository.GetFirstDataSetDatum(ctx, nil, pumpSettingsFilter(), timeSort(sort.DirectionDescending))
+							Expect(err).To(MatchError("data set is missing"))
+							Expect(datum).To(BeNil())
+						})
+
+						It("returns an error when the filter is missing", func() {
+							datum, err := repository.GetFirstDataSetDatum(ctx, dataSet, nil, timeSort(sort.DirectionDescending))
+							Expect(err).To(MatchError("filter is missing"))
+							Expect(datum).To(BeNil())
+						})
+
+						It("returns an error when the filter has no type", func() {
+							datum, err := repository.GetFirstDataSetDatum(ctx, dataSet, &data.DataFilter{}, timeSort(sort.DirectionDescending))
+							Expect(err).To(MatchError(HavePrefix("filter is invalid")))
+							Expect(datum).To(BeNil())
+						})
+
+						It("returns an error when the time range of the filter is invalid", func() {
+							filter := pumpSettingsFilter()
+							filter.Time = &times.TimeRange{From: pointer.FromTime(tm), To: pointer.FromTime(tm.Add(-time.Minute))}
+							datum, err := repository.GetFirstDataSetDatum(ctx, dataSet, filter, timeSort(sort.DirectionDescending))
+							Expect(err).To(MatchError(HavePrefix("filter is invalid")))
+							Expect(datum).To(BeNil())
+						})
+
+						It("returns an error when the sorts are missing", func() {
+							datum, err := repository.GetFirstDataSetDatum(ctx, dataSet, pumpSettingsFilter(), nil)
+							Expect(err).To(MatchError("sorts is missing"))
+							Expect(datum).To(BeNil())
+						})
+
+						It("returns an error when the sorts are empty", func() {
+							datum, err := repository.GetFirstDataSetDatum(ctx, dataSet, pumpSettingsFilter(), &sort.Sorts{})
+							Expect(err).To(MatchError(HavePrefix("sorts is invalid")))
+							Expect(datum).To(BeNil())
+						})
+
+						It("returns an error when the sort field is invalid", func() {
+							sorts := timeSort(sort.DirectionDescending)
+							(*sorts)[0].Field = pointer.FromString("modifiedTime")
+							datum, err := repository.GetFirstDataSetDatum(ctx, dataSet, pumpSettingsFilter(), sorts)
+							Expect(err).To(MatchError(HavePrefix("sorts is invalid")))
+							Expect(datum).To(BeNil())
+						})
+
+						It("returns an error when the sort direction is invalid", func() {
+							datum, err := repository.GetFirstDataSetDatum(ctx, dataSet, pumpSettingsFilter(), timeSort("sideways"))
+							Expect(err).To(MatchError(HavePrefix("sorts is invalid")))
+							Expect(datum).To(BeNil())
+						})
+
+						Context("with database access", func() {
+							var earlierPump *dataTypesSettingsPump.Pump
+							var laterPump *dataTypesSettingsPump.Pump
+							var status *dataTypesDeviceStatus.Status
+
+							// Active pump settings an hour before the time and at it, a status an hour before it, and
+							// around them inactive and deleted pump settings and those of another data set
+							BeforeEach(func() {
+								preparePersistedDataSets()
+								earlierPump = newPump(tm.Add(-time.Hour))
+								laterPump = newPump(tm)
+								status = newStatus(tm.Add(-time.Hour))
+
+								inactivePumps := []*dataTypesSettingsPump.Pump{newPump(tm.Add(-2 * time.Hour)), newPump(tm.Add(time.Minute))}
+								deletedPumps := []*dataTypesSettingsPump.Pump{newPump(tm.Add(-90 * time.Minute)), newPump(tm.Add(2 * time.Minute))}
+								dataSetData := []data.Datum{earlierPump, laterPump, status}
+								for _, pump := range inactivePumps {
+									pump.Active = false
+									dataSetData = append(dataSetData, pump)
+								}
+								for _, pump := range deletedPumps {
+									pump.DeletedTime = pointer.FromTime(tm)
+									dataSetData = append(dataSetData, pump)
+								}
+								Expect(repository.CreateDataSetData(ctx, dataSet, dataSetData)).To(Succeed())
+								Expect(repository.CreateDataSetData(ctx, dataSetExistingOne, []data.Datum{
+									newPump(tm.Add(-3 * time.Hour)), newPump(tm.Add(30 * time.Minute)),
+								})).To(Succeed())
+							})
+
+							expectPump := func(datum data.Datum, err error, expected *dataTypesSettingsPump.Pump) {
+								Expect(err).ToNot(HaveOccurred())
+								Expect(datum).To(BeAssignableToTypeOf(&dataTypesSettingsPump.Pump{}))
+								pump := datum.(*dataTypesSettingsPump.Pump)
+								Expect(pump.ID).To(Equal(expected.ID))
+								Expect(pump.Time).To(PointTo(BeTemporally("==", *expected.Time)))
+								Expect(pump.ActiveScheduleName).To(Equal(expected.ActiveScheduleName))
+								Expect(pump.UploadID).To(Equal(dataSet.UploadID))
+								Expect(pump.IsActive()).To(BeTrue())
+							}
+
+							firstPump := func(timeRange *times.TimeRange, sorts *sort.Sorts) (data.Datum, error) {
+								filter := pumpSettingsFilter()
+								filter.Time = timeRange
+								return repository.GetFirstDataSetDatum(ctx, dataSet, filter, sorts)
+							}
+
+							It("returns the active datum of the type in the data set with the latest time when sorted by descending time", func() {
+								datum, err := firstPump(nil, timeSort(sort.DirectionDescending))
+								expectPump(datum, err, laterPump)
+							})
+
+							It("returns the active datum of the type in the data set with the earliest time when sorted by ascending time", func() {
+								datum, err := firstPump(nil, timeSort(sort.DirectionAscending))
+								expectPump(datum, err, earlierPump)
+							})
+
+							It("returns the datum of the subtype", func() {
+								filter := &data.DataFilter{Type: pointer.FromString("deviceEvent"), SubType: pointer.FromString("status")}
+								datum, err := repository.GetFirstDataSetDatum(ctx, dataSet, filter, timeSort(sort.DirectionDescending))
+								Expect(err).ToNot(HaveOccurred())
+								Expect(datum).To(BeAssignableToTypeOf(&dataTypesDeviceStatus.Status{}))
+								Expect(datum.(*dataTypesDeviceStatus.Status).ID).To(Equal(status.ID))
+								Expect(datum.(*dataTypesDeviceStatus.Status).Name).To(Equal(status.Name))
+							})
+
+							It("returns the latest datum at or before the end of the time range", func() {
+								datum, err := firstPump(&times.TimeRange{To: pointer.FromTime(tm.Add(time.Hour))}, timeSort(sort.DirectionDescending))
+								expectPump(datum, err, laterPump)
+								datum, err = firstPump(&times.TimeRange{To: pointer.FromTime(tm)}, timeSort(sort.DirectionDescending))
+								expectPump(datum, err, laterPump)
+								datum, err = firstPump(&times.TimeRange{To: pointer.FromTime(tm.Add(-time.Millisecond))}, timeSort(sort.DirectionDescending))
+								expectPump(datum, err, earlierPump)
+							})
+
+							It("returns the earliest datum at or after the start of the time range", func() {
+								datum, err := firstPump(&times.TimeRange{From: pointer.FromTime(tm.Add(-time.Hour))}, timeSort(sort.DirectionAscending))
+								expectPump(datum, err, earlierPump)
+								datum, err = firstPump(&times.TimeRange{From: pointer.FromTime(tm.Add(-time.Hour + time.Millisecond))}, timeSort(sort.DirectionAscending))
+								expectPump(datum, err, laterPump)
+							})
+
+							It("returns nil when no datum is within the time range", func() {
+								datum, err := firstPump(&times.TimeRange{To: pointer.FromTime(tm.Add(-2 * time.Hour))}, timeSort(sort.DirectionDescending))
+								Expect(err).ToNot(HaveOccurred())
+								Expect(datum).To(BeNil())
+								datum, err = firstPump(&times.TimeRange{From: pointer.FromTime(tm.Add(time.Millisecond))}, timeSort(sort.DirectionAscending))
+								Expect(err).ToNot(HaveOccurred())
+								Expect(datum).To(BeNil())
+							})
+
+							It("returns a datum with a field declared as an interface, such as a suppressed basal", func() {
+								automated := dataTypesBasalAutomatedTest.RandomAutomated()
+								activeDatum(automated, &automated.Base, tm)
+								Expect(repository.CreateDataSetData(ctx, dataSet, []data.Datum{automated})).To(Succeed())
+
+								datum, err := repository.GetFirstDataSetDatum(ctx, dataSet, &data.DataFilter{Type: pointer.FromString("basal")}, timeSort(sort.DirectionDescending))
+								Expect(err).ToNot(HaveOccurred())
+								Expect(datum).To(BeAssignableToTypeOf(&dataTypesBasalAutomated.Automated{}))
+								basal := datum.(*dataTypesBasalAutomated.Automated)
+								Expect(basal.ID).To(Equal(automated.ID))
+								Expect(basal.Rate).To(Equal(automated.Rate))
+								Expect(basal.Suppressed).To(BeAssignableToTypeOf(&dataTypesBasalScheduled.SuppressedScheduled{}))
+								Expect(basal.Suppressed.(*dataTypesBasalScheduled.SuppressedScheduled).Rate).To(Equal(automated.Suppressed.(*dataTypesBasalScheduled.SuppressedScheduled).Rate))
+							})
+
+							It("returns nil when there is no datum of the type or subtype", func() {
+								datum, err := repository.GetFirstDataSetDatum(ctx, dataSet, &data.DataFilter{Type: pointer.FromString("basal")}, timeSort(sort.DirectionDescending))
+								Expect(err).ToNot(HaveOccurred())
+								Expect(datum).To(BeNil())
+								datum, err = repository.GetFirstDataSetDatum(ctx, dataSet, &data.DataFilter{Type: pointer.FromString("deviceEvent"), SubType: pointer.FromString("pumpSettingsOverride")}, timeSort(sort.DirectionDescending))
+								Expect(err).ToNot(HaveOccurred())
+								Expect(datum).To(BeNil())
+							})
+						})
+					})
+
+					Context("with stored documents", func() {
+						var dataRawID string
+						var otherDataRawID string
+						var created *types.Base
+						var revised *types.Base
+						var byOther *types.Base
+						var deleted *types.Base
+						var plain *types.Base
+						var other *types.Base
+
+						newBase := func(originID string, revisions *data.Revisions) *types.Base {
+							base := dataTypesTest.RandomBase()
+							base.Active = true
+							base.DeletedTime = nil
+							base.DeletedUserID = nil
+							base.Revision = 0
+							base.Origin.ID = pointer.FromString(originID)
+							base.Revisions = revisions
+							return base
+						}
+						entry := func(rawID string, undo map[string]any) *data.Revision {
+							return &data.Revision{
+								Provenance: &data.Provenance{ClientID: "tandem", DataRaw: &data.DataRawReference{ID: rawID}},
+								Time:       time.Now().UTC().Truncate(time.Millisecond),
+								Undo:       undo,
+							}
+						}
+						originSelectors := func(originIDs ...string) *data.Selectors {
+							selectors := data.Selectors{}
+							for _, originID := range originIDs {
+								selectors = append(selectors, &data.Selector{Origin: &data.SelectorOrigin{ID: pointer.FromString(originID)}})
+							}
+							return &selectors
+						}
+						dataRawSelectors := func(dataRawIDs ...string) *data.Selectors {
+							selectors := data.Selectors{}
+							for _, dataRawID := range dataRawIDs {
+								selectors = append(selectors, &data.Selector{Provenance: &data.SelectorProvenance{DataRaw: &data.SelectorDataRaw{ID: pointer.FromString(dataRawID)}}})
+							}
+							return &selectors
+						}
+						documentsByOriginID := func(originIDs ...string) map[string]map[string]any {
+							documents, err := repository.GetDataSetDataDocuments(ctx, dataSet, originSelectors(originIDs...))
+							Expect(err).ToNot(HaveOccurred())
+							result := map[string]map[string]any{}
+							for _, document := range documents {
+								result[document["origin"].(map[string]any)["id"].(string)] = document
+							}
+							return result
+						}
+
+						BeforeEach(func() {
+							preparePersistedDataSets()
+							dataRawID = dataTest.RandomDataRawID()
+							otherDataRawID = dataTest.RandomDataRawID()
+							created = newBase("origin-created", &data.Revisions{entry(dataRawID, nil)})
+							revised = newBase("origin-revised", &data.Revisions{entry(otherDataRawID, nil), entry(dataRawID, map[string]any{"rate": 1.5})})
+							byOther = newBase("origin-other-raw", &data.Revisions{entry(otherDataRawID, nil)})
+							deleted = newBase("origin-deleted", nil)
+							deleted.DeletedTime = pointer.FromTime(time.Now().UTC().Truncate(time.Millisecond))
+							plain = newBase("origin-plain", nil)
+							plain.Revision = 2
+							other = newBase("origin-created", &data.Revisions{entry(dataRawID, nil)})
+							Expect(repository.CreateDataSetData(ctx, dataSet, []data.Datum{created, revised, byOther, deleted, plain})).To(Succeed())
+							Expect(repository.CreateDataSetData(ctx, dataSetExistingOne, []data.Datum{other})).To(Succeed())
+						})
+
+						Context("GetDataSetDataDocuments", func() {
+							It("returns an error when the context is missing", func() {
+								documents, err := repository.GetDataSetDataDocuments(nil, dataSet, originSelectors("origin-created"))
+								Expect(err).To(MatchError("context is missing"))
+								Expect(documents).To(BeNil())
+							})
+
+							It("returns an error when the data set is missing", func() {
+								documents, err := repository.GetDataSetDataDocuments(ctx, nil, originSelectors("origin-created"))
+								Expect(err).To(MatchError("data set is missing"))
+								Expect(documents).To(BeNil())
+							})
+
+							It("returns an error when the selectors are missing", func() {
+								documents, err := repository.GetDataSetDataDocuments(ctx, dataSet, nil)
+								Expect(err).To(MatchError("selectors is missing"))
+								Expect(documents).To(BeNil())
+							})
+
+							It("returns an error when the selectors are empty", func() {
+								documents, err := repository.GetDataSetDataDocuments(ctx, dataSet, &data.Selectors{})
+								Expect(err).To(HaveOccurred())
+								Expect(errors.Is(err, dataStoreMongo.ErrSelectorsInvalid)).To(BeTrue())
+								Expect(documents).To(BeNil())
+							})
+
+							It("returns an error when the selectors mix kinds", func() {
+								selectors := originSelectors("origin-created")
+								*selectors = append(*selectors, (*dataRawSelectors(dataRawID))[0])
+								documents, err := repository.GetDataSetDataDocuments(ctx, dataSet, selectors)
+								Expect(err).To(MatchError("selectors is invalid, only one type of selector allowed"))
+								Expect(documents).To(BeNil())
+							})
+
+							It("returns the documents of the data set with the origin ids, not deleted, as decoded maps", func() {
+								documents := documentsByOriginID("origin-created", "origin-plain", "origin-deleted", "origin-unknown")
+								Expect(documents).To(HaveLen(2))
+								Expect(documents).To(HaveKey("origin-created"))
+								Expect(documents).To(HaveKey("origin-plain"))
+								document := documents["origin-created"]
+								Expect(document["_id"]).To(BeAssignableToTypeOf(primitive.ObjectID{}))
+								Expect(document["id"]).To(Equal(*created.ID))
+								Expect(document["uploadId"]).To(Equal(*dataSet.UploadID))
+								Expect(document["time"]).To(BeAssignableToTypeOf(time.Time{}))
+								Expect(document["time"].(time.Time)).To(BeTemporally("==", *created.Time))
+								Expect(document["tags"]).To(BeAssignableToTypeOf([]any{}))
+								Expect(document["revisions"]).To(HaveLen(1))
+								Expect(document["revisions"].([]any)[0].(map[string]any)["provenance"].(map[string]any)["dataRaw"].(map[string]any)["id"]).To(Equal(dataRawID))
+								Expect(document).ToNot(HaveKey("revision"))
+								Expect(documents["origin-plain"]["revision"]).To(Equal(int32(2)))
+							})
+
+							It("returns the documents of each selector with a revision only at that revision", func() {
+								selectors := &data.Selectors{
+									{Origin: &data.SelectorOrigin{ID: pointer.FromString("origin-created")}, Revision: pointer.FromInt(0)},
+									{Origin: &data.SelectorOrigin{ID: pointer.FromString("origin-plain")}, Revision: pointer.FromInt(1)},
+									{Origin: &data.SelectorOrigin{ID: pointer.FromString("origin-revised")}},
+								}
+								documents, err := repository.GetDataSetDataDocuments(ctx, dataSet, selectors)
+								Expect(err).ToNot(HaveOccurred())
+								ids := []string{}
+								for _, document := range documents {
+									ids = append(ids, document["id"].(string))
+								}
+								Expect(ids).To(ConsistOf(*created.ID, *revised.ID), "origin-plain is at revision 2")
+
+								(*selectors)[1].Revision = pointer.FromInt(2)
+								documents, err = repository.GetDataSetDataDocuments(ctx, dataSet, selectors)
+								Expect(err).ToNot(HaveOccurred())
+								Expect(documents).To(HaveLen(3))
+							})
+
+							It("returns the documents of a single selector with a revision", func() {
+								selectors := &data.Selectors{{ID: plain.ID, Revision: pointer.FromInt(2)}}
+								documents, err := repository.GetDataSetDataDocuments(ctx, dataSet, selectors)
+								Expect(err).ToNot(HaveOccurred())
+								Expect(documents).To(HaveLen(1))
+								(*selectors)[0].Revision = pointer.FromInt(3)
+								documents, err = repository.GetDataSetDataDocuments(ctx, dataSet, selectors)
+								Expect(err).ToNot(HaveOccurred())
+								Expect(documents).To(BeEmpty())
+							})
+
+							It("returns nothing when no origin id is stored", func() {
+								documents, err := repository.GetDataSetDataDocuments(ctx, dataSet, originSelectors("origin-unknown"))
+								Expect(err).ToNot(HaveOccurred())
+								Expect(documents).To(BeEmpty())
+							})
+
+							It("returns the documents by id", func() {
+								documents, err := repository.GetDataSetDataDocuments(ctx, dataSet, &data.Selectors{{ID: created.ID}, {ID: deleted.ID}})
+								Expect(err).ToNot(HaveOccurred())
+								Expect(documents).To(HaveLen(1))
+								Expect(documents[0]["id"]).To(Equal(*created.ID))
+							})
+
+							It("returns the documents of the data set the raws created or revised", func() {
+								documents, err := repository.GetDataSetDataDocuments(ctx, dataSet, dataRawSelectors(dataRawID))
+								Expect(err).ToNot(HaveOccurred())
+								Expect(documents).To(HaveLen(2))
+								ids := []string{documents[0]["id"].(string), documents[1]["id"].(string)}
+								Expect(ids).To(ConsistOf(*created.ID, *revised.ID))
+
+								documents, err = repository.GetDataSetDataDocuments(ctx, dataSet, dataRawSelectors(dataRawID, otherDataRawID))
+								Expect(err).ToNot(HaveOccurred())
+								Expect(documents).To(HaveLen(3))
+							})
+
+							It("returns nothing when the raw wrote nothing", func() {
+								documents, err := repository.GetDataSetDataDocuments(ctx, dataSet, dataRawSelectors(dataTest.RandomDataRawID()))
+								Expect(err).ToNot(HaveOccurred())
+								Expect(documents).To(BeEmpty())
+							})
+
+							It("uses the revisions index", func() {
+								explain := bson.M{}
+								command := bson.D{
+									{Key: "explain", Value: bson.D{
+										{Key: "find", Value: collection.Name()},
+										{Key: "filter", Value: bson.M{
+											"_userId":                         dataSet.UserID,
+											"uploadId":                        dataSet.UploadID,
+											"revisions.provenance.dataRaw.id": bson.M{"$in": bson.A{dataRawID}},
+										}},
+									}},
+								}
+								Expect(collection.Database().RunCommand(ctx, command).Decode(&explain)).To(Succeed())
+								plan, err := bson.MarshalExtJSON(explain["queryPlanner"].(bson.M)["winningPlan"], false, false)
+								Expect(err).ToNot(HaveOccurred())
+								Expect(string(plan)).To(ContainSubstring("UserIdRevisionsProvenanceDataRawId"))
+							})
+						})
+
+						Context("DestroyDataSetData", func() {
+							It("destroys every document with a revision by the raws of the data raw selectors and nothing else", func() {
+								Expect(repository.DestroyDataSetData(ctx, dataSet, dataRawSelectors(dataRawID))).To(Succeed())
+								documents, err := repository.GetDataSetDataDocuments(ctx, dataSet, originSelectors("origin-created", "origin-revised", "origin-other-raw", "origin-plain"))
+								Expect(err).ToNot(HaveOccurred())
+								Expect(documents).To(HaveLen(2))
+								Expect([]string{documents[0]["id"].(string), documents[1]["id"].(string)}).To(ConsistOf(*byOther.ID, *plain.ID))
+								documents, err = repository.GetDataSetDataDocuments(ctx, dataSetExistingOne, originSelectors("origin-created"))
+								Expect(err).ToNot(HaveOccurred())
+								Expect(documents).To(HaveLen(1), "another data set is untouched")
+							})
+						})
+
+						Context("UpdateDataSetDatum", func() {
+							var selector *data.Selector
+							var update *data.DatumUpdate
+
+							BeforeEach(func() {
+								selector = &data.Selector{Origin: &data.SelectorOrigin{ID: pointer.FromString("origin-created")}, Revision: pointer.FromInt(0)}
+								update = &data.DatumUpdate{
+									Set: map[string]any{
+										"deviceTime": "2026-10-20T08:00:00",
+										"payload":    map[string]any{"added": true},
+										"revisions":  data.Revisions{entry(dataRawID, nil), entry(otherDataRawID, map[string]any{"deviceTime": *created.DeviceTime, "notes": []any{"a"}})},
+									},
+									Unset: map[string]any{"notes": 1},
+								}
+							})
+
+							It("returns an error when the context is missing", func() {
+								Expect(repository.UpdateDataSetDatum(nil, dataSet, selector, update)).To(MatchError("context is missing"))
+							})
+
+							It("returns an error when the data set is missing", func() {
+								Expect(repository.UpdateDataSetDatum(ctx, nil, selector, update)).To(MatchError("data set is missing"))
+							})
+
+							It("returns an error when the selector is missing", func() {
+								Expect(repository.UpdateDataSetDatum(ctx, dataSet, nil, update)).To(MatchError("selector is missing"))
+							})
+
+							It("returns an error when the selector is invalid", func() {
+								err := repository.UpdateDataSetDatum(ctx, dataSet, &data.Selector{Origin: &data.SelectorOrigin{ID: pointer.FromString("")}}, update)
+								Expect(errors.Is(err, dataStoreMongo.ErrSelectorsInvalid)).To(BeTrue())
+							})
+
+							It("returns an error when the selector is not an origin selector", func() {
+								Expect(repository.UpdateDataSetDatum(ctx, dataSet, &data.Selector{ID: created.ID}, update)).To(MatchError("selector is invalid, only an origin selector allowed"))
+							})
+
+							It("returns an error when the update is missing", func() {
+								Expect(repository.UpdateDataSetDatum(ctx, dataSet, selector, nil)).To(MatchError("update is missing"))
+								Expect(repository.UpdateDataSetDatum(ctx, dataSet, selector, &data.DatumUpdate{})).To(MatchError("update is missing"))
+							})
+
+							It("uses the origin index", func() {
+								explain := bson.M{}
+								command := bson.D{
+									{Key: "explain", Value: bson.D{
+										{Key: "find", Value: collection.Name()},
+										{Key: "filter", Value: bson.M{
+											"_userId":     dataSet.UserID,
+											"uploadId":    dataSet.UploadID,
+											"origin.id":   "origin-created",
+											"revision":    bson.M{"$in": bson.A{nil, 0}},
+											"deletedTime": bson.M{"$exists": false},
+										}},
+									}},
+								}
+								Expect(collection.Database().RunCommand(ctx, command).Decode(&explain)).To(Succeed())
+								plan, err := bson.MarshalExtJSON(explain["queryPlanner"].(bson.M)["winningPlan"], false, false)
+								Expect(err).ToNot(HaveOccurred())
+								Expect(string(plan)).To(ContainSubstring("UserIdOriginId"))
+							})
+
+							It("refuses an update whose origin id is not stored", func() {
+								selector.Origin.ID = pointer.FromString("origin-unknown")
+								Expect(dataStore.IsErrorDatumUpdateConflict(repository.UpdateDataSetDatum(ctx, dataSet, selector, update))).To(BeTrue())
+							})
+
+							It("sets and unsets the fields, stamps the modified time and bumps the revision", func() {
+								before := time.Now().UTC().Truncate(time.Millisecond)
+								Expect(repository.UpdateDataSetDatum(ctx, dataSet, selector, update)).To(Succeed())
+
+								document := documentsByOriginID("origin-created")["origin-created"]
+								Expect(document["revision"]).To(Equal(int32(1)))
+								Expect(document["deviceTime"]).To(Equal("2026-10-20T08:00:00"))
+								Expect(document["payload"]).To(Equal(map[string]any{"added": true}))
+								Expect(document).ToNot(HaveKey("notes"))
+								Expect(document["revisions"]).To(HaveLen(2))
+								Expect(document["revisions"].([]any)[1].(map[string]any)["undo"]).To(Equal(map[string]any{"deviceTime": *created.DeviceTime, "notes": []any{"a"}}))
+								Expect(document["modifiedTime"].(time.Time)).To(BeTemporally(">=", before))
+								Expect(document["createdTime"].(time.Time)).To(BeTemporally("==", *created.CreatedTime))
+								Expect(document["id"]).To(Equal(*created.ID))
+
+								selector.Revision = pointer.FromInt(1)
+								update = &data.DatumUpdate{Set: map[string]any{"deviceTime": "2026-10-20T09:00:00"}}
+								Expect(repository.UpdateDataSetDatum(ctx, dataSet, selector, update)).To(Succeed())
+								document = documentsByOriginID("origin-created")["origin-created"]
+								Expect(document["revision"]).To(Equal(int32(2)))
+								Expect(document["deviceTime"]).To(Equal("2026-10-20T09:00:00"))
+								Expect(document["revisions"]).To(HaveLen(2), "an update without revisions leaves them as they are")
+
+								Expect(dataStore.IsErrorDatumUpdateConflict(repository.UpdateDataSetDatum(ctx, dataSet, selector, update))).To(BeTrue(), "a stale revision")
+								Expect(documentsByOriginID("origin-created")["origin-created"]["revision"]).To(Equal(int32(2)))
+							})
+
+							It("does not modify the update it is given", func() {
+								Expect(repository.UpdateDataSetDatum(ctx, dataSet, selector, update)).To(Succeed())
+								Expect(update.Set).ToNot(HaveKey("modifiedTime"))
+								Expect(update.Unset).To(Equal(map[string]any{"notes": 1}))
+							})
+
+							It("bumps the revision of an update that only unsets", func() {
+								Expect(repository.UpdateDataSetDatum(ctx, dataSet, selector, &data.DatumUpdate{Unset: update.Unset})).To(Succeed())
+								document := documentsByOriginID("origin-created")["origin-created"]
+								Expect(document["revision"]).To(Equal(int32(1)))
+								Expect(document).ToNot(HaveKey("notes"))
+							})
+
+							It("updates a document with an explicit zero revision", func() {
+								_, err := collection.UpdateOne(ctx, bson.M{"id": *created.ID}, bson.M{"$set": bson.M{"revision": 0}})
+								Expect(err).ToNot(HaveOccurred())
+								Expect(repository.UpdateDataSetDatum(ctx, dataSet, selector, update)).To(Succeed())
+								Expect(documentsByOriginID("origin-created")["origin-created"]["revision"]).To(Equal(int32(1)))
+							})
+
+							It("updates without a revision guard when the selector has no revision", func() {
+								selector.Revision = nil
+								Expect(repository.UpdateDataSetDatum(ctx, dataSet, selector, update)).To(Succeed())
+								Expect(repository.UpdateDataSetDatum(ctx, dataSet, selector, update)).To(Succeed())
+								Expect(documentsByOriginID("origin-created")["origin-created"]["revision"]).To(Equal(int32(2)))
+							})
+
+							It("refuses an update whose revision does not match the stored revision", func() {
+								selector.Revision = pointer.FromInt(1)
+								Expect(dataStore.IsErrorDatumUpdateConflict(repository.UpdateDataSetDatum(ctx, dataSet, selector, update))).To(BeTrue())
+							})
+
+							It("refuses an update that expects no revision when the document has one", func() {
+								selector.Origin.ID = pointer.FromString("origin-plain")
+								Expect(dataStore.IsErrorDatumUpdateConflict(repository.UpdateDataSetDatum(ctx, dataSet, selector, update))).To(BeTrue())
+							})
+
+							It("refuses an update for a deleted document and leaves it unchanged", func() {
+								selector.Origin.ID = pointer.FromString("origin-deleted")
+								Expect(dataStore.IsErrorDatumUpdateConflict(repository.UpdateDataSetDatum(ctx, dataSet, selector, update))).To(BeTrue())
+								var document bson.M
+								Expect(collection.FindOne(ctx, bson.M{"id": *deleted.ID}).Decode(&document)).To(Succeed())
+								Expect(document).ToNot(HaveKey("revision"))
+								Expect(document["deviceTime"]).To(Equal(*deleted.DeviceTime))
+							})
+
+							It("refuses an update for a document of another data set", func() {
+								// origin-revised is stored in dataSet only; origin-created is stored in both data sets
+								selector.Origin.ID = pointer.FromString("origin-revised")
+								Expect(dataStore.IsErrorDatumUpdateConflict(repository.UpdateDataSetDatum(ctx, dataSetExistingOne, selector, update))).To(BeTrue())
+								Expect(documentsByOriginID("origin-revised")["origin-revised"]).ToNot(HaveKey("revision"))
+							})
+						})
 					})
 
 					Context("DeleteDataSet", func() {
@@ -2272,6 +2962,8 @@ var _ = Describe("Mongo", Label("mongodb", "slow", "integration"), func() {
 								ValidateDataSet(dataSetCollection, bson.M{}, bson.M{}, dataSet, dataSetExistingOther, dataSetExistingOne, dataSetExistingTwo)
 								ValidateDataSet(dataSetCollection, bson.M{"deletedTime": bson.M{"$exists": false}, "deletedUserId": bson.M{"$exists": false}}, bson.M{}, dataSet, dataSetExistingOther, dataSetExistingOne, dataSetExistingTwo)
 								Expect(repository.DeleteOtherDataSetData(ctx, dataSet)).To(Succeed())
+								dataSetExistingOne.Revision++
+								dataSetExistingTwo.Revision++
 								Expect(dataSetCollection.CountDocuments(ctx, bson.M{"type": "upload"})).To(Equal(int64(4)))
 								ValidateDataSet(dataSetCollection, bson.M{"deletedTime": bson.M{"$exists": true}, "deletedUserId": bson.M{"$exists": false}}, bson.M{"deletedTime": 0}, dataSetExistingTwo, dataSetExistingOne)
 								ValidateDataSet(dataSetCollection, bson.M{"deletedTime": bson.M{"$exists": false}, "deletedUserId": bson.M{"$exists": false}}, bson.M{}, dataSet, dataSetExistingOther)

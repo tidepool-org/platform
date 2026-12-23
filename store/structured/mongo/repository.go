@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 
+	"github.com/tidepool-org/platform/sort"
+
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo"
@@ -121,4 +123,24 @@ func FindWithPagination(pagination *page.Pagination) *options.FindOptions {
 	return options.Find().
 		SetSkip(int64(pagination.Page * pagination.Size)).
 		SetLimit(int64(pagination.Size))
+}
+
+// SortDocument returns the sort by the keys of the field of each sort in turn, in its direction, or an error for a
+// field without keys.
+func SortDocument(sorts *sort.Sorts, keys map[string][]string) (bson.D, error) {
+	document := bson.D{}
+	for _, entry := range *sorts {
+		fieldKeys, ok := keys[*entry.Field]
+		if !ok {
+			return nil, errors.Newf("sort field %q is not supported", *entry.Field)
+		}
+		direction := 1
+		if entry.IsDescending() {
+			direction = -1
+		}
+		for _, key := range fieldKeys {
+			document = append(document, bson.E{Key: key, Value: direction})
+		}
+	}
+	return document, nil
 }
